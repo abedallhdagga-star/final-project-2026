@@ -138,7 +138,26 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 **Data.** `members`: `name`, `phone` (unique), `email` (nullable, unique), `status` enum `active | inactive` (default `active`), `deleted_at` (nullable).
 
-**Note.** The `subscriptions.member_id` and `payments.member_id` foreign keys still say `ON DELETE CASCADE`. The app only soft deletes members, so they never fire, but a manual `DELETE FROM members` in the database would remove that member's history.
+**Data protection policy.**
+- Deleting a member in the app is always a soft delete. There is no route, button, command or code path that permanently deletes a member, subscription, invoice or payment. The only `DELETE` route is `members.destroy`.
+- `Member` stops `forceDelete()` (`forceDeleting` event), and `Subscription` and `Payment` stop `delete()` (`App\Models\Concerns\PreventsDeletion`). These throw a `LogicException`, which the user sees as the generic error message. They cover Eloquent model calls, not raw query-builder deletes; the foreign keys below cover those.
+- In the database, every foreign key from financial records is `ON DELETE RESTRICT` (migration `2026_12_10_000004_restrict_deletes_on_financial_foreign_keys.php`):
+
+  | Foreign key | Before | Now |
+  | --- | --- | --- |
+  | `subscriptions.member_id` → `members` | CASCADE | RESTRICT |
+  | `payments.member_id` → `members` | CASCADE | RESTRICT |
+  | `payments.subscription_id` → `subscriptions` | SET NULL | RESTRICT |
+  | `subscriptions.plan_id` → `plans` | RESTRICT | RESTRICT (unchanged) |
+
+  So a direct `DELETE` of a member who has subscriptions or payments, or of a subscription that has payments, fails, and no delete ever removes or unlinks a financial row.
+- Deleted members' history stays visible: their subscriptions and payments remain in the dashboard tables with a "محذوف" badge. A deleted member's phone and email stay reserved.
+- Limit: nothing in the database stops a raw `DELETE FROM payments` (no other table points at payments). The app never does it, and a test scans `app/`, `routes/` and `database/seeders` for `forceDelete(` and for deletes on `payments`, `subscriptions` or `members`.
+
+**How the migration keeps data safe.** It changes constraints only; no row is inserted, updated or deleted, and `down()` restores the previous rules the same way.
+- PostgreSQL / MySQL: each foreign key is dropped and re-added under the same name.
+- SQLite can't alter a foreign key, so the two tables are rebuilt with SQLite's documented procedure: the original `CREATE TABLE` text is copied with only the `on delete` words replaced (each must match exactly once, or nothing changes), rows are copied, the old table is dropped and the copy renamed, the same indexes are recreated from their saved SQL, and the AUTOINCREMENT counter is kept. Laravel's own `Schema::table()` rebuild was not used because it drops the enum `CHECK` constraints. Foreign keys are switched off first, outside any transaction (`$withinTransaction = false`), because SQLite ignores that switch inside a transaction and, with foreign keys on, dropping `subscriptions` would run the old `SET NULL` rule and clear every `payments.subscription_id` (checked: 32 of 32 links were lost in that case). The rebuild then runs in one transaction and is rolled back unless row counts match and `PRAGMA foreign_key_check` is empty.
+- Checked with real data (34 members, 32 subscriptions, 62 payments, including a soft-deleted member) on a SQLite file and on PostgreSQL 16: after `up()`, after `down()` and after `up()` again, every row, column, index and CHECK constraint was identical, and only the delete rules changed. `RestrictDeletesMigrationTest` repeats this on every database CI runs (SQLite, PostgreSQL 16, MySQL 8.4).
 
 ## 3. Plans
 
@@ -323,6 +342,8 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Http/ErrorDisclosureTest.php` | Unexpected errors on all 5 service-backed write routes, with `APP_DEBUG` on and off: only the safe Arabic message is shown, nothing leaks into the page or session, and the error is logged with operation, class, user and record ids but no password or token. A database error on GET shows the 500 page. Validation, business-rule, 403 and 404 responses still work and aren't logged. No controller contains `getMessage(`, `catch (Throwable` or `getTrace`. |
 | `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription |
 | `tests/Feature/Http/MemberManagementTest.php`, `tests/Unit/MemberStatusTest.php` | Member edit/status/delete: each operation for admin, cashier and guest (allowed or 403/login with no data change), CSRF, buttons and confirmations by role, edit validation (empty, bad email, too long, arrays, unique phone/email except own), 404 for missing members, editing and deactivating change no subscription or payment, inactive members blocked from create/renew but can still pay and aren't offered in the form, soft delete only, deleted members hidden from lists and counts, delete refused with active/frozen/pending subscription or unpaid dues, members with only completed history deleted with all history kept, deleted member rejected everywhere, delete re-checks on the locked row, safe message on unexpected errors |
+| `tests/Feature/Database/FinancialRecordProtectionTest.php` | All financial foreign keys are RESTRICT; the database refuses to hard delete a member with subscriptions or payments, or a subscription with payments (rows unchanged, links kept); UI delete is a soft delete that changes only `deleted_at`/`updated_at` and keeps subscriptions, invoices and payments; a soft-deleted member with history still can't be hard deleted; `forceDelete()` on members and `delete()` on payments/subscriptions are blocked; the only DELETE route is `members.destroy`; no code calls `forceDelete(` or deletes financial rows |
+| `tests/Feature/Database/RestrictDeletesMigrationTest.php` | Runs the foreign key migration's `down()`/`up()` on a database with data: rows, columns and indexes identical, only delete rules change; status CHECK constraints still reject bad values; hard deletes refused afterwards |
 | `tests/Feature/Console/ExpireSubscriptionsTest.php` | Automatic expiry: active through the whole end date, expired the day after, never earlier (checked at day boundaries), only `active` rows change, second run changes nothing, no dates or payments touched, renewal of an expired subscription, count-only log, hourly schedule with `withoutOverlapping`/`onOneServer`, `--isolated` |
 | `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals (matching `Member::unpaidAmount()` / `hasUnpaidDues()`), database pagination for all 3 tables, numbered links that keep the other tables' pages, summary statistics (including decimals and an empty database), cashier view, query count independent of row count |
 | `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Guest redirect to the Arabic login page; stock unit example |
