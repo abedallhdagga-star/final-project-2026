@@ -33,13 +33,13 @@ class DashboardController extends Controller
             ->orderBy('price')
             ->get();
 
-        $subscriptions = Subscription::with(['member:id,name', 'plan:id,name,max_freeze_days'])
+        $subscriptions = Subscription::with(['member:id,name,deleted_at', 'plan:id,name,max_freeze_days'])
             ->latest()
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE, ['*'], 'subscriptions_page')
             ->withQueryString();
 
-        $payments = Payment::with('member:id,name')
+        $payments = Payment::with('member:id,name,deleted_at')
             ->latest()
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE, ['*'], 'payments_page')

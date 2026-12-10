@@ -60,20 +60,30 @@ class MemberService
     }
 
     /**
-     * Soft delete a member who has no financial history. A member with any
-     * subscription or payment (paid, unpaid or refunded) is refused: those
-     * rows are the financial record, so such members should be deactivated
-     * instead. The check runs on the locked row, so a subscription created
-     * at the same moment cannot slip in between the check and the delete.
+     * Soft delete a member. The row stays in the table (deleted_at is set),
+     * and none of the member's subscriptions or payments is touched, so the
+     * financial history is kept and still shows the member's name.
+     *
+     * Refused while the member has an active, frozen or pending
+     * subscription, or any unpaid invoice. A member with only completed history (expired or
+     * cancelled subscriptions, paid or refunded payments) can be deleted.
+     * The checks run on the locked row, so a subscription or invoice
+     * created at the same moment cannot slip in between check and delete.
      */
     public function deleteMember(Member $member): void
     {
         DB::transaction(function () use ($member) {
             $locked = $this->lockActiveRecord($member);
 
-            if ($locked->payments()->exists() || $locked->subscriptions()->exists()) {
+            if ($locked->subscriptions()->whereIn('status', ['active', 'frozen', 'pending'])->exists()) {
                 throw new BusinessRuleException(
-                    'لا يمكن حذف مشترك لديه اشتراكات أو سجلات مالية. يمكنك تعطيله بدلاً من ذلك.'
+                    'لا يمكن حذف مشترك لديه اشتراك نشط أو مجمد أو بانتظار الدفع. يمكنك تعطيله بدلاً من ذلك.'
+                );
+            }
+
+            if ($locked->hasUnpaidDues()) {
+                throw new BusinessRuleException(
+                    'لا يمكن حذف مشترك لديه مستحقات غير مسددة بقيمة: '.$locked->unpaidAmount()
                 );
             }
 

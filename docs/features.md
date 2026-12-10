@@ -40,7 +40,7 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
 | GET | `/members` | `members.index` | `MemberController@index` (redirects to `/`) | admin, cashier | [Members](#2-member-management) |
 | POST | `/members` | `members.store` | `MemberController@store` | admin only | [Members](#2-member-management) |
 | PUT | `/members/{member}` | `members.update` | `MemberController@update` | admin only | [Members](#2-member-management) |
-| POST | `/members/{member}/status` | `members.status` | `MemberController@updateStatus` | admin only | [Members](#2-member-management) |
+| POST | `/members/{member}/status` | `members.status` | `MemberController@updateStatus` | admin, cashier | [Members](#2-member-management) |
 | DELETE | `/members/{member}` | `members.destroy` | `MemberController@destroy` | admin only | [Members](#2-member-management) |
 | POST | `/subscriptions` | `subscriptions.store` | `SubscriptionController@store` | admin, cashier | [Create subscription](#4-create-a-subscription) |
 | POST | `/subscriptions/{subscription}/renew` | `subscriptions.renew` | `SubscriptionController@renew` | admin, cashier | [Renewal](#5-subscription-renewal) |
@@ -60,7 +60,8 @@ All write routes (POST, PUT, DELETE) except login/logout use the `staff-writes` 
 | --- | --- | --- |
 | `view-dashboard` | yes | yes |
 | `create-member` | yes | no |
-| `manage-members` (edit, activate/deactivate, delete) | yes | no |
+| `manage-members` (edit, delete) | yes | no |
+| `change-member-status` (deactivate, reactivate) | yes | yes |
 | `create-subscription` | yes | yes |
 | `renew-subscription` | yes | yes |
 | `record-payment` | yes | yes |
@@ -106,7 +107,9 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 ## 2. Member management
 
-**Description.** Admins add, edit, deactivate/reactivate and delete members. Members are listed on the dashboard with their status and total unpaid dues. In each member row, admins get an "تعديل" toggle that opens an inline edit form, a "تعطيل"/"تفعيل" button and a "حذف" button (with a browser confirmation). Cashiers see the list and status only.
+**Description.** Admins add, edit and delete members. Admins and cashiers can deactivate and reactivate them. Members are listed on the dashboard with their status and total unpaid dues. In each member row, admins get an "تعديل" toggle that opens an inline edit form and a "حذف" button; both roles get "تعطيل"/"تفعيل". Deactivating and deleting ask for a browser confirmation first. Buttons a user may not use are not rendered, and the routes enforce the same rules (403).
+
+**Why edit is admin-only.** Adding members was made admin-only by the owner's decision. Editing a member's name or phone is the same kind of change, so it follows the same rule. Deactivate/reactivate is open to cashiers, as the owner asked.
 
 **Routes.** `POST /members` (`members.store`), `PUT /members/{member}` (`members.update`), `POST /members/{member}/status` (`members.status`), `DELETE /members/{member}` (`members.destroy`), `GET /members` (`members.index`, redirects to the dashboard)
 
@@ -117,24 +120,25 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 - `app/Models/Member.php` (`SoftDeletes`, `isActive()`, `statusLabel()`, `subscriptions()`, `payments()`, `hasUnpaidDues()`, `unpaidAmount()`)
 - `database/migrations/2026_12_09_163519_create_members_table.php`, `database/migrations/2026_12_10_000003_add_soft_deletes_to_members_table.php`
 - `database/factories/MemberFactory.php`
-- `tests/Feature/Http/MemberManagementTest.php`
+- `tests/Feature/Http/MemberManagementTest.php`, `tests/Unit/MemberStatusTest.php`
 
-**Validation.** `name` required, max 255; `phone` required, max 30, unique; `email` optional, valid email, unique. On edit, the member's own phone and email are allowed. The unique checks also count soft-deleted members, the same as the database's unique indexes, so a deleted member's phone can't be reused. Editing never changes `status`.
+**Validation.** `name` required, max 255; `phone` required, max 30, unique; `email` optional, valid email, unique. On edit, the member's own phone and email are allowed. The unique checks also count soft-deleted members, the same as the database's unique indexes, so a deleted member's phone can't be reused. Editing never changes `status`, subscriptions or payments.
 
 **Activate / deactivate.**
 - `status` is `active` or `inactive`. Setting the status it already has is refused with a message.
-- A deactivated member can't get a new subscription or a renewal (`SubscriptionService` refuses, and the "create subscription" list only shows active members). Their existing subscriptions keep running until they end, and their existing invoices can still be paid.
+- Deactivating changes only `members.status`. Subscriptions, invoices and payments are not touched.
+- A deactivated member can't get a new subscription or a renewal (`SubscriptionService` refuses, and the "create subscription" list only shows active members). Their running subscriptions continue until they end, their record stays visible, and their existing invoices can still be paid.
 
 **Delete.**
-- Members are soft deleted (`deleted_at`), never removed from the table. A deleted member disappears from the dashboard, their routes return 404, and they can't be picked for a subscription.
-- A member who has any subscription or any payment (paid, unpaid or refunded) can't be deleted: those rows are the financial record. Deactivate them instead. So only members with no history can be deleted.
-- Payments and subscriptions load their member with `withTrashed()`, so a record never loses its member name.
+- Members are soft deleted (`deleted_at`). The UI never calls `forceDelete`. A deleted member disappears from the members list, the member count and the "create subscription" list, their routes return 404, and they can't get a new subscription or renewal.
+- Refused while the member has an `active`, `frozen` or `pending` subscription, or any `unpaid` invoice. The check is in `MemberService`, not only in the UI.
+- A member with only completed history (expired or cancelled subscriptions, paid or refunded payments) can be deleted. Their subscriptions and payments stay as they are and still appear in the subscriptions and payments tables, with the member's name and a "محذوف" badge (`member()` on `Payment` and `Subscription` uses `withTrashed()`).
 
-**Concurrency.** Edit, status change and delete run in a transaction that first locks the member row with the same `lockMember` helper as create/renew (including the SQLite no-op write). The "no history" check for delete runs on the locked row, so a subscription created at the same moment can't slip in between the check and the delete, and a create that runs after a deactivation sees the new status.
+**Concurrency.** Edit, status change and delete run in a transaction that first locks the member row with the same `lockMember` helper as create/renew (including the SQLite no-op write). The delete checks run on the locked row, so a subscription or invoice created at the same moment can't slip in between the check and the delete, and a create that runs after a deactivation sees the new status.
 
 **Data.** `members`: `name`, `phone` (unique), `email` (nullable, unique), `status` enum `active | inactive` (default `active`), `deleted_at` (nullable).
 
-**Note.** The `subscriptions.member_id` and `payments.member_id` foreign keys still say `ON DELETE CASCADE`. The app never hard-deletes members, so they don't fire, but a manual `DELETE FROM members` in the database would remove that member's history.
+**Note.** The `subscriptions.member_id` and `payments.member_id` foreign keys still say `ON DELETE CASCADE`. The app only soft deletes members, so they never fire, but a manual `DELETE FROM members` in the database would remove that member's history.
 
 ## 3. Plans
 
@@ -318,7 +322,7 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Http/FinancialOperationsTest.php` | Create/renew/pay through the forms, double-submit protection, invalid method, business errors shown and not logged, Arabic 404 |
 | `tests/Feature/Http/ErrorDisclosureTest.php` | Unexpected errors on all 5 service-backed write routes, with `APP_DEBUG` on and off: only the safe Arabic message is shown, nothing leaks into the page or session, and the error is logged with operation, class, user and record ids but no password or token. A database error on GET shows the 500 page. Validation, business-rule, 403 and 404 responses still work and aren't logged. No controller contains `getMessage(`, `catch (Throwable` or `getTrace`. |
 | `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription |
-| `tests/Feature/Http/MemberManagementTest.php` | Member edit/activate/deactivate/delete: admin only (cashier 403 with no change, guests to login, hidden buttons), unique phone/email on edit, editing doesn't change status or payments, inactive members blocked from new subscriptions and renewals but can still pay, inactive members not offered in the form, soft delete only, delete refused with any payment or subscription, deleted member gives 404 and is rejected by the form and the service, delete re-checks on the locked row, safe message on unexpected errors |
+| `tests/Feature/Http/MemberManagementTest.php`, `tests/Unit/MemberStatusTest.php` | Member edit/status/delete: each operation for admin, cashier and guest (allowed or 403/login with no data change), CSRF, buttons and confirmations by role, edit validation (empty, bad email, too long, arrays, unique phone/email except own), 404 for missing members, editing and deactivating change no subscription or payment, inactive members blocked from create/renew but can still pay and aren't offered in the form, soft delete only, deleted members hidden from lists and counts, delete refused with active/frozen/pending subscription or unpaid dues, members with only completed history deleted with all history kept, deleted member rejected everywhere, delete re-checks on the locked row, safe message on unexpected errors |
 | `tests/Feature/Console/ExpireSubscriptionsTest.php` | Automatic expiry: active through the whole end date, expired the day after, never earlier (checked at day boundaries), only `active` rows change, second run changes nothing, no dates or payments touched, renewal of an expired subscription, count-only log, hourly schedule with `withoutOverlapping`/`onOneServer`, `--isolated` |
 | `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals (matching `Member::unpaidAmount()` / `hasUnpaidDues()`), database pagination for all 3 tables, numbered links that keep the other tables' pages, summary statistics (including decimals and an empty database), cashier view, query count independent of row count |
 | `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Guest redirect to the Arabic login page; stock unit example |

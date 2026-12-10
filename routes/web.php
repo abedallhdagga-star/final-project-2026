@@ -30,7 +30,7 @@ Route::middleware('auth')->group(function () {
             ->middleware('can:manage-members')
             ->name('members.update');
         Route::post('/members/{member}/status', [MemberController::class, 'updateStatus'])
-            ->middleware('can:manage-members')
+            ->middleware('can:change-member-status')
             ->name('members.status');
         Route::delete('/members/{member}', [MemberController::class, 'destroy'])
             ->middleware('can:manage-members')

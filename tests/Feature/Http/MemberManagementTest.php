@@ -11,9 +11,11 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Services\MemberService;
 use App\Services\SubscriptionService;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\TestCase;
 
 class MemberManagementTest extends TestCase
@@ -30,56 +32,132 @@ class MemberManagementTest extends TestCase
         return User::factory()->cashier()->create();
     }
 
-    // ---- Permissions -------------------------------------------------
-
-    public function test_cashier_cannot_edit_deactivate_or_delete_members(): void
+    /**
+     * Every row of the four tables, to prove an action changed nothing.
+     *
+     * @return array<string, mixed>
+     */
+    private function snapshot(): array
     {
-        $member = Member::factory()->create(['name' => 'قديم', 'phone' => '0590000001']);
-        $cashier = $this->cashier();
-        $before = $member->fresh()->toArray();
-
-        $this->actingAs($cashier)
-            ->put(route('members.update', $member), ['name' => 'جديد', 'phone' => '0590000002'])
-            ->assertForbidden()->assertSee('ليست لديك صلاحية');
-        $this->actingAs($cashier)
-            ->post(route('members.status', $member), ['status' => 'inactive'])
-            ->assertForbidden();
-        $this->actingAs($cashier)
-            ->delete(route('members.destroy', $member))
-            ->assertForbidden();
-
-        $this->assertSame($before, $member->fresh()->toArray());
+        return collect(['members', 'subscriptions', 'payments', 'plans'])
+            ->mapWithKeys(fn (string $table) => [$table => DB::table($table)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all()])
+            ->all();
     }
 
-    public function test_guests_are_sent_to_login(): void
+    /**
+     * @return array{0: string, 1: string, 2: array<string, string>}
+     */
+    private function requestFor(string $operation, Member $member): array
+    {
+        return match ($operation) {
+            'edit' => ['put', route('members.update', $member), ['name' => 'اسم جديد', 'phone' => '0599999999']],
+            'deactivate' => ['post', route('members.status', $member), ['status' => 'inactive']],
+            'delete' => ['delete', route('members.destroy', $member), []],
+        };
+    }
+
+    // ---- Permissions (tests 2, 12, 13, 14) -------------------------------
+
+    /**
+     * Edit and delete stay admin-only, like adding members. Both roles can
+     * deactivate and reactivate.
+     *
+     * @return array<string, array{0: string, 1: bool, 2: bool}>
+     */
+    public static function permissions(): array
+    {
+        return [
+            'edit' => ['edit', true, false],
+            'deactivate' => ['deactivate', true, true],
+            'delete' => ['delete', true, false],
+        ];
+    }
+
+    #[DataProvider('permissions')]
+    public function test_each_role_can_only_use_its_allowed_member_operations(string $operation, bool $adminAllowed, bool $cashierAllowed): void
+    {
+        foreach (['admin' => $adminAllowed, 'cashier' => $cashierAllowed] as $role => $allowed) {
+            $member = Member::factory()->create();
+            [$method, $url, $data] = $this->requestFor($operation, $member);
+            $user = $role === 'admin' ? $this->admin() : $this->cashier();
+            $before = $this->snapshot();
+
+            $response = $this->actingAs($user)->{$method}($url, $data);
+
+            if ($allowed) {
+                $response->assertRedirect(route('dashboard'))->assertSessionHas('success');
+                $this->assertNotSame($before, $this->snapshot(), "{$role} {$operation} changed nothing");
+            } else {
+                $response->assertForbidden()->assertSee('ليست لديك صلاحية');
+                $this->assertSame($before, $this->snapshot(), "{$role} {$operation} changed data");
+            }
+        }
+    }
+
+    #[DataProvider('permissions')]
+    public function test_guests_cannot_use_member_operations(string $operation): void
     {
         $member = Member::factory()->create();
+        [$method, $url, $data] = $this->requestFor($operation, $member);
+        $before = $this->snapshot();
 
-        $this->put(route('members.update', $member), ['name' => 'x', 'phone' => '1'])->assertRedirect(route('login'));
-        $this->post(route('members.status', $member), ['status' => 'inactive'])->assertRedirect(route('login'));
-        $this->delete(route('members.destroy', $member))->assertRedirect(route('login'));
+        $this->{$method}($url, $data)->assertRedirect(route('login'));
 
-        $this->assertNotSoftDeleted($member);
+        $this->assertSame($before, $this->snapshot());
     }
 
-    public function test_member_actions_are_hidden_from_cashiers(): void
+    #[DataProvider('permissions')]
+    public function test_member_operations_need_a_csrf_token(string $operation): void
+    {
+        $member = Member::factory()->create();
+        [$method, $url, $data] = $this->requestFor($operation, $member);
+        $before = $this->snapshot();
+
+        // Laravel skips the CSRF check while running tests; turn it back on.
+        $this->app->bind(PreventRequestForgery::class, fn ($app) => new class($app, $app['encrypter']) extends PreventRequestForgery
+        {
+            protected function runningUnitTests()
+            {
+                return false;
+            }
+        });
+
+        $this->actingAs($this->admin());
+        $this->{$method}($url, $data)->assertStatus(419)->assertSee('انتهت صلاحية الصفحة');
+
+        $this->assertSame($before, $this->snapshot());
+    }
+
+    public function test_buttons_follow_the_permissions(): void
     {
         $member = Member::factory()->create();
 
         $this->actingAs($this->cashier())->get('/')
             ->assertOk()
             ->assertSee('نشط')
-            ->assertDontSee(route('members.update', $member), false)
-            ->assertDontSee(route('members.status', $member), false);
+            ->assertSee(route('members.status', $member), false)
+            ->assertSee('تعطيل')
+            ->assertDontSee('action="'.route('members.update', $member).'"', false)
+            ->assertDontSee('name="_method" value="DELETE"', false);
 
         $this->actingAs($this->admin())->get('/')
             ->assertOk()
-            ->assertSee(route('members.update', $member), false)
+            ->assertSee('action="'.route('members.update', $member).'"', false)
             ->assertSee(route('members.status', $member), false)
-            ->assertSee('حذف');
+            ->assertSee('name="_method" value="DELETE"', false);
     }
 
-    // ---- Edit ----------------------------------------------------------
+    public function test_deactivate_and_delete_ask_for_confirmation(): void
+    {
+        Member::factory()->create();
+
+        $this->actingAs($this->admin())->get('/')
+            ->assertOk()
+            ->assertSee('هل تريد تعطيل هذا المشترك؟')
+            ->assertSee('هل تريد حذف هذا المشترك؟');
+    }
+
+    // ---- Edit (tests 1, 3, 4) ------------------------------------------
 
     public function test_admin_can_edit_a_member(): void
     {
@@ -96,62 +174,95 @@ class MemberManagementTest extends TestCase
         $this->assertNull($member->email);
     }
 
+    public function test_a_missing_member_cannot_be_edited_deactivated_or_deleted(): void
+    {
+        $admin = $this->admin();
+
+        $this->actingAs($admin)->put('/members/999', ['name' => 'x', 'phone' => '0591234567'])->assertNotFound();
+        $this->actingAs($admin)->post('/members/999/status', ['status' => 'inactive'])->assertNotFound();
+        $this->actingAs($admin)->delete('/members/999')->assertNotFound();
+    }
+
     public function test_editing_keeps_own_phone_and_email_but_refuses_another_members(): void
     {
         $member = Member::factory()->create(['phone' => '0590000001', 'email' => 'a@example.com']);
         Member::factory()->create(['phone' => '0590000009', 'email' => 'b@example.com']);
         $admin = $this->admin();
 
-        // Same phone and email as before: allowed.
         $this->actingAs($admin)
             ->put(route('members.update', $member), ['name' => 'اسم', 'phone' => '0590000001', 'email' => 'a@example.com'])
             ->assertSessionHasNoErrors();
 
-        $this->actingAs($admin)
-            ->from('/')
+        $this->actingAs($admin)->from('/')
             ->put(route('members.update', $member), ['name' => 'اسم', 'phone' => '0590000009', 'email' => 'b@example.com'])
             ->assertSessionHasErrors(['phone', 'email']);
 
         $this->assertSame('0590000001', $member->fresh()->phone);
     }
 
-    public function test_edit_validation(): void
+    /**
+     * @return array<string, array{0: array<string, mixed>, 1: list<string>}>
+     */
+    public static function invalidEdits(): array
     {
-        $member = Member::factory()->create();
-
-        $this->actingAs($this->admin())
-            ->from('/')
-            ->put(route('members.update', $member), ['name' => '', 'phone' => '', 'email' => 'not-an-email'])
-            ->assertSessionHasErrors(['name', 'phone', 'email']);
+        return [
+            'empty' => [['name' => '', 'phone' => ''], ['name', 'phone']],
+            'bad email' => [['name' => 'اسم', 'phone' => '0591234567', 'email' => 'not-an-email'], ['email']],
+            'too long' => [['name' => str_repeat('a', 256), 'phone' => str_repeat('1', 31)], ['name', 'phone']],
+            'arrays' => [['name' => ['x'], 'phone' => ['y']], ['name', 'phone']],
+        ];
     }
 
-    public function test_editing_does_not_change_status_or_financial_records(): void
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $errors
+     */
+    #[DataProvider('invalidEdits')]
+    public function test_edit_validation_rejects_invalid_data(array $data, array $errors): void
+    {
+        $member = Member::factory()->create();
+        $before = $this->snapshot();
+
+        $this->actingAs($this->admin())->from('/')
+            ->put(route('members.update', $member), $data)
+            ->assertRedirect('/')
+            ->assertSessionHasErrors($errors);
+
+        $this->assertSame($before, $this->snapshot());
+    }
+
+    public function test_editing_changes_no_status_subscription_or_payment(): void
     {
         $member = Member::factory()->inactive()->create();
-        $payment = Payment::factory()->for($member)->create(['status' => 'paid', 'payment_method' => 'cash', 'paid_at' => now()]);
-        $paymentBefore = $payment->fresh()->toArray();
+        $subscription = Subscription::factory()->for($member)->create();
+        Payment::factory()->for($member)->for($subscription)->create(['status' => 'paid', 'payment_method' => 'cash', 'paid_at' => now()]);
+        $before = $this->snapshot();
 
         $this->actingAs($this->admin())
             ->put(route('members.update', $member), ['name' => 'اسم', 'phone' => '0591111111', 'status' => 'active']);
 
+        $after = $this->snapshot();
         $this->assertSame('inactive', $member->fresh()->status);
-        $this->assertSame($paymentBefore, $payment->fresh()->toArray());
+        $this->assertSame($before['subscriptions'], $after['subscriptions']);
+        $this->assertSame($before['payments'], $after['payments']);
     }
 
-    // ---- Activate / deactivate ----------------------------------------
+    // ---- Activate / deactivate (tests 5, 6, 7) -------------------------
 
-    public function test_admin_can_deactivate_and_reactivate_a_member(): void
+    public function test_cashier_can_deactivate_and_reactivate_a_member(): void
     {
         $member = Member::factory()->create();
-        $admin = $this->admin();
+        $cashier = $this->cashier();
 
-        $this->actingAs($admin)
+        $this->actingAs($cashier)
             ->post(route('members.status', $member), ['status' => 'inactive'])
             ->assertRedirect(route('dashboard'))
             ->assertSessionHas('success');
         $this->assertSame('inactive', $member->fresh()->status);
 
-        $this->actingAs($admin)
+        $this->actingAs($cashier)->get('/')->assertSee('معطّل')->assertSee('تفعيل');
+
+        $this->actingAs($cashier)
             ->post(route('members.status', $member), ['status' => 'active'])
             ->assertSessionHas('success', 'تم تفعيل المشترك.');
         $this->assertSame('active', $member->fresh()->status);
@@ -171,12 +282,29 @@ class MemberManagementTest extends TestCase
             ->assertSessionHasErrors(['error' => 'هذا المشترك مفعّل بالفعل.']);
     }
 
+    public function test_deactivating_keeps_the_member_subscriptions_and_payments(): void
+    {
+        $member = Member::factory()->create();
+        $active = Subscription::factory()->for($member)->create(['status' => 'active']);
+        Payment::factory()->for($member)->for($active)->create(['status' => 'paid', 'payment_method' => 'card', 'paid_at' => now()]);
+        Payment::factory()->for($member)->create(['status' => 'unpaid', 'subscription_id' => null]);
+        $before = $this->snapshot();
+
+        $this->actingAs($this->cashier())->post(route('members.status', $member), ['status' => 'inactive']);
+
+        $after = $this->snapshot();
+        $this->assertSame($before['subscriptions'], $after['subscriptions']);
+        $this->assertSame($before['payments'], $after['payments']);
+        $this->assertNotSoftDeleted($member);
+    }
+
     public function test_an_inactive_member_cannot_get_a_new_subscription_or_renewal(): void
     {
         $member = Member::factory()->inactive()->create();
         $plan = Plan::factory()->create();
         $subscription = Subscription::factory()->for($member)->for($plan)->create(['status' => 'active']);
         $cashier = $this->cashier();
+        $before = $this->snapshot();
 
         $this->actingAs($cashier)->from('/')
             ->post(route('subscriptions.store'), ['member_id' => $member->id, 'plan_id' => $plan->id])
@@ -184,13 +312,12 @@ class MemberManagementTest extends TestCase
 
         $this->actingAs($cashier)->from('/')
             ->post(route('subscriptions.renew', $subscription))
-            ->assertSessionHasErrors('error');
+            ->assertSessionHasErrors(['error' => 'هذا المشترك معطّل. يجب تفعيله قبل إنشاء اشتراك أو تجديده.']);
 
-        $this->assertSame(1, Subscription::count());
-        $this->assertSame(0, Payment::count());
+        $this->assertSame($before, $this->snapshot());
     }
 
-    public function test_an_inactive_member_can_still_pay_an_existing_invoice(): void
+    public function test_an_inactive_member_can_still_settle_an_existing_invoice(): void
     {
         $member = Member::factory()->create();
         $plan = Plan::factory()->create(['duration_days' => 30]);
@@ -213,16 +340,15 @@ class MemberManagementTest extends TestCase
 
         $response = $this->actingAs($this->cashier())->get('/')->assertOk();
 
-        $options = $response->viewData('memberOptions')->pluck('name')->all();
-        $this->assertSame(['عضو نشط'], $options);
-        $response->assertSee('معطّل'); // still listed in the members table
+        $this->assertSame(['عضو نشط'], $response->viewData('memberOptions')->pluck('name')->all());
+        $response->assertSee('عضو معطل'); // still listed in the members table
     }
 
-    // ---- Delete ----------------------------------------------------------
+    // ---- Delete (tests 8, 9, 10, 11) -----------------------------------
 
-    public function test_admin_can_soft_delete_a_member_without_financial_records(): void
+    public function test_delete_is_a_soft_delete(): void
     {
-        $member = Member::factory()->create(['name' => 'بلا سجلات']);
+        $member = Member::factory()->create();
 
         $this->actingAs($this->admin())
             ->delete(route('members.destroy', $member))
@@ -230,62 +356,109 @@ class MemberManagementTest extends TestCase
             ->assertSessionHas('success', 'تم حذف المشترك.');
 
         $this->assertSoftDeleted($member);
-        $this->assertSame(1, Member::withTrashed()->count());
+        $this->assertSame(1, DB::table('members')->count());
+        $this->assertNotNull(DB::table('members')->value('deleted_at'));
+    }
 
-        $this->actingAs($this->admin())->get('/')->assertOk()->assertDontSee('بلا سجلات');
+    public function test_a_deleted_member_is_hidden_from_the_normal_lists(): void
+    {
+        $kept = Member::factory()->create(['name' => 'باقٍ']);
+        $deleted = Member::factory()->create(['name' => 'محذوف تماماً']);
+        app(MemberService::class)->deleteMember($deleted);
+
+        $response = $this->actingAs($this->admin())->get('/')->assertOk();
+
+        $this->assertSame([$kept->id], $response->viewData('members')->pluck('id')->all());
+        $this->assertSame([$kept->id], $response->viewData('memberOptions')->pluck('id')->all());
+        $this->assertSame(1, $response->viewData('stats')['members']);
+        $response->assertDontSee('محذوف تماماً');
+        $this->assertSame(1, Member::count());
+        $this->assertSame(2, Member::withTrashed()->count());
     }
 
     /**
      * @return array<string, array{0: string}>
      */
-    public static function paymentStatuses(): array
+    public static function blockingSubscriptionStatuses(): array
     {
-        return ['paid' => ['paid'], 'unpaid' => ['unpaid'], 'refunded' => ['refunded']];
+        return ['active' => ['active'], 'frozen' => ['frozen'], 'pending' => ['pending']];
     }
 
-    #[DataProvider('paymentStatuses')]
-    public function test_a_member_with_any_payment_cannot_be_deleted(string $status): void
+    #[DataProvider('blockingSubscriptionStatuses')]
+    public function test_a_member_with_a_running_subscription_cannot_be_deleted(string $status): void
     {
         $member = Member::factory()->create();
-        Payment::factory()->for($member)->create(['status' => $status, 'subscription_id' => null]);
+        Subscription::factory()->for($member)->create(['status' => $status, 'frozen_at' => $status === 'frozen' ? now() : null]);
+        $before = $this->snapshot();
 
         $this->actingAs($this->admin())->from('/')
             ->delete(route('members.destroy', $member))
-            ->assertSessionHasErrors(['error' => 'لا يمكن حذف مشترك لديه اشتراكات أو سجلات مالية. يمكنك تعطيله بدلاً من ذلك.']);
+            ->assertSessionHasErrors(['error' => 'لا يمكن حذف مشترك لديه اشتراك نشط أو مجمد أو بانتظار الدفع. يمكنك تعطيله بدلاً من ذلك.']);
 
-        $this->assertNotSoftDeleted($member);
-        $this->assertSame(1, Payment::count());
+        $this->assertSame($before, $this->snapshot());
     }
 
-    public function test_a_member_with_a_subscription_cannot_be_deleted(): void
+    public function test_a_member_with_unpaid_dues_cannot_be_deleted(): void
     {
         $member = Member::factory()->create();
-        Subscription::factory()->for($member)->cancelled()->create();
+        Subscription::factory()->for($member)->expired()->create();
+        Payment::factory()->for($member)->create(['status' => 'unpaid', 'amount' => 30, 'subscription_id' => null]);
+        $before = $this->snapshot();
 
         $this->actingAs($this->admin())->from('/')
             ->delete(route('members.destroy', $member))
-            ->assertSessionHasErrors('error');
+            ->assertSessionHasErrors(['error' => 'لا يمكن حذف مشترك لديه مستحقات غير مسددة بقيمة: 30']);
 
-        $this->assertNotSoftDeleted($member);
+        $this->assertSame($before, $this->snapshot());
+    }
+
+    public function test_a_member_with_only_completed_history_can_be_deleted_and_the_history_is_kept(): void
+    {
+        $member = Member::factory()->create(['name' => 'عضو سابق']);
+        $expired = Subscription::factory()->for($member)->expired()->create();
+        $cancelled = Subscription::factory()->for($member)->cancelled()->create();
+        Payment::factory()->for($member)->for($expired)->create(['status' => 'paid', 'payment_method' => 'cash', 'paid_at' => now()->subMonth()]);
+        Payment::factory()->for($member)->for($cancelled)->create(['status' => 'refunded', 'payment_method' => 'card', 'paid_at' => now()->subMonth()]);
+        $before = $this->snapshot();
+
+        $this->actingAs($this->admin())
+            ->delete(route('members.destroy', $member))
+            ->assertSessionHas('success', 'تم حذف المشترك.');
+
+        $after = $this->snapshot();
+        $this->assertSoftDeleted($member);
+        $this->assertSame($before['subscriptions'], $after['subscriptions']);
+        $this->assertSame($before['payments'], $after['payments']);
+        $this->assertSame(2, Payment::count());
+
+        // The history still shows the member, marked as deleted.
+        $this->assertSame('عضو سابق', Payment::first()->member->name);
+        $this->actingAs($this->admin())->get('/')
+            ->assertOk()
+            ->assertSee('عضو سابق')
+            ->assertSee('محذوف');
     }
 
     public function test_a_deleted_member_cannot_be_used_again(): void
     {
         $member = Member::factory()->create();
         $plan = Plan::factory()->create();
+        $old = Subscription::factory()->for($member)->for($plan)->expired()->create();
         $admin = $this->admin();
-        $this->actingAs($admin)->delete(route('members.destroy', $member));
+        $this->actingAs($admin)->delete(route('members.destroy', $member))->assertSessionHas('success');
 
-        // Routes no longer find the member.
-        $this->actingAs($admin)->put(route('members.update', $member), ['name' => 'x', 'phone' => '1'])->assertNotFound();
+        $this->actingAs($admin)->put(route('members.update', $member), ['name' => 'x', 'phone' => '0591234567'])->assertNotFound();
+        $this->actingAs($admin)->post(route('members.status', $member), ['status' => 'inactive'])->assertNotFound();
         $this->actingAs($admin)->delete(route('members.destroy', $member))->assertNotFound();
 
-        // And the create form rejects it.
         $this->actingAs($admin)->from('/')
             ->post(route('subscriptions.store'), ['member_id' => $member->id, 'plan_id' => $plan->id])
             ->assertSessionHasErrors('member_id');
 
-        // The service refuses it too, even if called with a stale model.
+        $this->actingAs($admin)->from('/')
+            ->post(route('subscriptions.renew', $old))
+            ->assertSessionHasErrors(['error' => 'هذا المشترك محذوف.']);
+
         $this->expectException(BusinessRuleException::class);
         app(SubscriptionService::class)->createSubscription($member, $plan);
     }
@@ -295,7 +468,7 @@ class MemberManagementTest extends TestCase
         $member = Member::factory()->create();
         $stale = Member::find($member->id);
 
-        // A subscription is created after the page was loaded.
+        // An unpaid subscription is created after the page was loaded.
         app(SubscriptionService::class)->createSubscription($member, Plan::factory()->create());
 
         try {
@@ -307,16 +480,6 @@ class MemberManagementTest extends TestCase
         $this->assertNotSoftDeleted($member);
     }
 
-    public function test_deleting_never_removes_rows_from_the_database(): void
-    {
-        $member = Member::factory()->create();
-
-        app(MemberService::class)->deleteMember($member);
-
-        $this->assertSame(1, DB::table('members')->count());
-        $this->assertNotNull(DB::table('members')->value('deleted_at'));
-    }
-
     // ---- Errors ----------------------------------------------------------
 
     public function test_unexpected_errors_on_member_actions_show_only_the_safe_message(): void
@@ -326,18 +489,14 @@ class MemberManagementTest extends TestCase
 
         $this->mock(MemberService::class, function ($mock) use ($secret) {
             $mock->shouldReceive('updateMember', 'setStatus', 'deleteMember')
-                ->andThrow(new \RuntimeException($secret));
+                ->andThrow(new RuntimeException($secret));
         });
 
         $admin = $this->admin();
-        $requests = [
-            fn () => $this->actingAs($admin)->from('/')->put(route('members.update', $member), ['name' => 'اسم', 'phone' => '0591234567']),
-            fn () => $this->actingAs($admin)->from('/')->post(route('members.status', $member), ['status' => 'inactive']),
-            fn () => $this->actingAs($admin)->from('/')->delete(route('members.destroy', $member)),
-        ];
 
-        foreach ($requests as $send) {
-            $response = $send()->assertRedirect('/');
+        foreach (['edit', 'deactivate', 'delete'] as $operation) {
+            [$method, $url, $data] = $this->requestFor($operation, $member);
+            $response = $this->actingAs($admin)->from('/')->{$method}($url, $data)->assertRedirect('/');
 
             $this->followRedirects($response)
                 ->assertOk()

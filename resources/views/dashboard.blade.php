@@ -187,9 +187,9 @@
                 <th>الجوال</th>
                 <th>الحالة</th>
                 <th>المستحقات غير المدفوعة</th>
-                @can('manage-members')
+                @canany(['manage-members', 'change-member-status'])
                 <th>الإجراءات</th>
-                @endcan
+                @endcanany
             </tr>
         </thead>
         <tbody>
@@ -207,39 +207,49 @@
                             <span class="text-success">لا توجد مستحقات</span>
                         @endif
                     </td>
-                    @can('manage-members')
+                    @canany(['manage-members', 'change-member-status'])
                     <td>
+                        @can('manage-members')
                         <details class="row-edit">
                             <summary>تعديل</summary>
                             <form method="POST" action="{{ route('members.update', $member) }}">
                                 @csrf
                                 @method('PUT')
-                                <div><input type="text" name="name" value="{{ $member->name }}" placeholder="اسم المشترك" required></div>
-                                <div><input type="text" name="phone" value="{{ $member->phone }}" placeholder="رقم الجوال" required></div>
-                                <div><input type="email" name="email" value="{{ $member->email }}" placeholder="البريد الإلكتروني (اختياري)"></div>
+                                <div><input type="text" name="name" value="{{ $member->name }}" placeholder="اسم المشترك" required maxlength="255"></div>
+                                <div><input type="text" name="phone" value="{{ $member->phone }}" placeholder="رقم الجوال" required maxlength="30"></div>
+                                <div><input type="email" name="email" value="{{ $member->email }}" placeholder="البريد الإلكتروني (اختياري)" maxlength="255"></div>
                                 <button type="submit">حفظ التعديلات</button>
                             </form>
                         </details>
+                        @endcan
 
-                        <form class="inline-form" method="POST" action="{{ route('members.status', $member) }}">
-                            @csrf
-                            @if($member->isActive())
+                        @can('change-member-status')
+                        @if($member->isActive())
+                            <form class="inline-form" method="POST" action="{{ route('members.status', $member) }}"
+                                  onsubmit="return confirm('هل تريد تعطيل هذا المشترك؟ لن يمكن إنشاء اشتراكات أو تجديدات له حتى يُعاد تفعيله.');">
+                                @csrf
                                 <input type="hidden" name="status" value="inactive">
                                 <button class="btn-warn" type="submit">تعطيل</button>
-                            @else
+                            </form>
+                        @else
+                            <form class="inline-form" method="POST" action="{{ route('members.status', $member) }}">
+                                @csrf
                                 <input type="hidden" name="status" value="active">
                                 <button class="btn-success" type="submit">تفعيل</button>
-                            @endif
-                        </form>
+                            </form>
+                        @endif
+                        @endcan
 
+                        @can('manage-members')
                         <form class="inline-form" method="POST" action="{{ route('members.destroy', $member) }}"
-                              onsubmit="return confirm('هل تريد حذف هذا المشترك؟ لا يمكن حذف من لديه اشتراكات أو سجلات مالية.');">
+                              onsubmit="return confirm('هل تريد حذف هذا المشترك؟ سيُخفى من القوائم مع الاحتفاظ بسجلاته المالية. لا يمكن حذف من لديه اشتراك نشط أو مجمد أو مستحقات غير مسددة.');">
                             @csrf
                             @method('DELETE')
                             <button class="btn-danger" type="submit">حذف</button>
                         </form>
+                        @endcan
                     </td>
-                    @endcan
+                    @endcanany
                 </tr>
             @empty
                 <tr><td colspan="6">لا يوجد مشتركون حتى الآن.</td></tr>
@@ -264,7 +274,7 @@
         <tbody>
             @forelse($subscriptions as $sub)
                 <tr>
-                    <td>{{ $sub->member->name }}</td>
+                    <td>{{ $sub->member->name }}@if($sub->member->trashed()) <span class="badge">محذوف</span>@endif</td>
                     <td>{{ $sub->plan->name }}</td>
                     <td>{{ $sub->starts_at?->toDateString() }}</td>
                     <td>{{ $sub->ends_at?->toDateString() }}</td>
@@ -317,7 +327,7 @@
         <tbody>
             @forelse($payments as $payment)
                 <tr>
-                    <td>{{ $payment->member->name }}</td>
+                    <td>{{ $payment->member->name }}@if($payment->member->trashed()) <span class="badge">محذوف</span>@endif</td>
                     <td>{{ $payment->amount }}</td>
                     <td>
                         <span class="{{ $payment->status === 'paid' ? 'text-success' : 'text-danger' }}">
