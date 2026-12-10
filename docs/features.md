@@ -214,6 +214,32 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 **Notes.** Payments are entered manually by staff (admin or cashier); there is no online payment gateway. Payment rows are the financial history, so status changes should go through `recordPayment`. The `refunded` status exists in the schema but nothing in the code sets it.
 
+## 7a. Automatic subscription expiry
+
+**Description.** The `subscriptions:expire` command moves `active` subscriptions whose end date has passed to `expired`. The member keeps access for the whole `ends_at` day (owner's decision), so a subscription becomes `expired` on the day after `ends_at`, never on or before it.
+
+**Command.** `php artisan subscriptions:expire` (prints `Expired subscriptions: N`). It also accepts Laravel's `--isolated` option.
+
+**Schedule.** `routes/console.php` runs it every hour with `withoutOverlapping()` and `onOneServer()`. Hourly, not daily, so a run missed while the server was down is caught up within the hour. The scheduler itself must be started:
+- Production (Linux cron): `* * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1`
+- Windows: a Task Scheduler task that runs `php artisan schedule:run` every minute.
+- Local development: `php artisan schedule:work`.
+
+**Files.**
+- `app/Services/SubscriptionService.php` (`expireEndedSubscriptions`)
+- `app/Console/Commands/ExpireSubscriptions.php`
+- `routes/console.php`
+- `tests/Feature/Console/ExpireSubscriptionsTest.php`
+
+**Rules.**
+- Only `active` subscriptions with `ends_at` before today are changed. `pending`, `frozen`, `cancelled` and already `expired` ones are left alone. Frozen subscriptions are skipped because unfreezing moves their end date.
+- Only `status` (and `updated_at`) changes. Dates, payments and invoices are untouched.
+- It is a single conditional `UPDATE ... WHERE status = 'active' AND ends_at < today`, so it is atomic and idempotent: running it twice, or two runs at once, changes nothing more. The condition is checked again as each row is written, so a subscription that `recordPayment` is extending at the same moment (it holds that row's lock) is not expired by mistake. On SQLite the `UPDATE` takes the database write lock like every other write.
+- `withoutOverlapping()` and `onOneServer()` use cache locks (`CACHE_STORE=database` by default).
+- Paying a renewal invoice for an expired subscription restarts it from today (unchanged rule in `recordPayment`).
+- When something expires, one `info` log line records the count only (no member data).
+- "Today" uses `config('app.timezone')`, which is `UTC` in `config/app.php`. With UTC, a subscription expires at 00:00 UTC (02:00 or 03:00 in Palestine).
+
 ## 8. Demo data (seeder)
 
 **Description.** Creates the first admin if `ADMIN_EMAIL` / `ADMIN_PASSWORD` are set (`StaffSeeder`), then seeds three plans and sample members: one with an active, paid monthly subscription, one with an expired subscription and an unpaid invoice (a debtor), and one with no subscription.
@@ -255,7 +281,6 @@ These are gaps found in the code, listed so nobody assumes they exist:
 
 - No staff management screen: accounts are created with `php artisan staff:create`, and there is no password reset or account deactivation yet.
 - No audit trail of which staff member recorded a payment.
-- No automatic expiry: nothing moves subscriptions to `expired` when `ends_at` passes (no scheduled command in `routes/console.php`). Only the seeder sets `expired`.
 - No cancel action, even though `cancelled` is a valid status.
 - No refunds, even though `refunded` is a valid payment status.
 - No edit/delete for members, and no UI to manage plans.
@@ -273,6 +298,7 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Http/FinancialOperationsTest.php` | Create/renew/pay through the forms, double-submit protection, invalid method, business errors shown and not logged, Arabic 404 |
 | `tests/Feature/Http/ErrorDisclosureTest.php` | Unexpected errors on all 5 service-backed write routes, with `APP_DEBUG` on and off: only the safe Arabic message is shown, nothing leaks into the page or session, and the error is logged with operation, class, user and record ids but no password or token. A database error on GET shows the 500 page. Validation, business-rule, 403 and 404 responses still work and aren't logged. No controller contains `getMessage(`, `catch (Throwable` or `getTrace`. |
 | `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription |
+| `tests/Feature/Console/ExpireSubscriptionsTest.php` | Automatic expiry: active through the whole end date, expired the day after, never earlier (checked at day boundaries), only `active` rows change, second run changes nothing, no dates or payments touched, renewal of an expired subscription, count-only log, hourly schedule with `withoutOverlapping`/`onOneServer`, `--isolated` |
 | `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals (matching `Member::unpaidAmount()` / `hasUnpaidDues()`), database pagination for all 3 tables, numbered links that keep the other tables' pages, summary statistics (including decimals and an empty database), cashier view, query count independent of row count |
 | `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Guest redirect to the Arabic login page; stock unit example |
 

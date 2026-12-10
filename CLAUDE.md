@@ -128,7 +128,7 @@ The request flow is **routes/web.php → thin controller → `App\Services\Subsc
 - payment: `unpaid | paid | refunded`, method: `cash | card | transfer`
 - member: `active | inactive`
 
-Nothing currently moves subscriptions to `expired` automatically (there is no scheduled command). Only the seeder sets that status.
+`subscriptions:expire` (`SubscriptionService::expireEndedSubscriptions`, scheduled hourly in `routes/console.php` with `withoutOverlapping()->onOneServer()`) moves `active` subscriptions to `expired` once `ends_at` has passed. The member keeps access for the whole `ends_at` day, so expiry happens on the day after `ends_at`. It is one conditional UPDATE, so it is idempotent; keep it that way. Production needs the scheduler running (`schedule:run` every minute, or `schedule:work` locally).
 
 ### Laravel Boost
 
