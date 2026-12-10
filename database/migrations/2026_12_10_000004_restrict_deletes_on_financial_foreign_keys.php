@@ -34,7 +34,8 @@ use Illuminate\Support\Facades\Schema;
  *      sqlite_master with only the ON DELETE words replaced (each must
  *      match exactly once, or nothing is changed), create the copy, copy
  *      every row, drop the old table, rename the copy, recreate the same
- *      indexes from their saved SQL and keep the AUTOINCREMENT counter.
+ *      indexes and triggers from their saved SQL and keep the
+ *      AUTOINCREMENT counter.
  *   3. Row counts must match and PRAGMA foreign_key_check must be empty,
  *      or the whole transaction is rolled back.
  */
@@ -140,8 +141,13 @@ return new class extends Migration
             throw new RuntimeException("Unexpected CREATE TABLE statement for {$table}; nothing was changed.");
         }
 
-        $indexes = DB::table('sqlite_master')
-            ->where('type', 'index')->where('tbl_name', $table)->whereNotNull('sql')
+        // Indexes and triggers are dropped with the table, so save their SQL
+        // and recreate them on the rebuilt table (triggers are added by a
+        // later migration, which matters when this one is rolled back and
+        // run again).
+        $dependents = DB::table('sqlite_master')
+            ->whereIn('type', ['index', 'trigger'])->where('tbl_name', $table)->whereNotNull('sql')
+            ->orderByRaw("type = 'trigger'")->orderBy('name')
             ->pluck('sql')->all();
         $sequence = DB::table('sqlite_sequence')->where('name', $table)->value('seq');
         $rowCount = DB::table($table)->count();
@@ -151,8 +157,8 @@ return new class extends Migration
         DB::statement("drop table \"{$table}\"");
         DB::statement("alter table \"{$temp}\" rename to \"{$table}\"");
 
-        foreach ($indexes as $indexSql) {
-            DB::statement($indexSql);
+        foreach ($dependents as $dependentSql) {
+            DB::unprepared($dependentSql);
         }
 
         if ($sequence !== null) {
