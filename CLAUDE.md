@@ -104,13 +104,13 @@ vendor/bin/pint --dirty        # format only changed files
 npm run dev / npm run build    # Vite + Tailwind 4 (only welcome.blade.php uses @vite)
 ```
 
-The default database is SQLite (`DB_CONNECTION=sqlite`). Tests run against in-memory SQLite (see `phpunit.xml`), so feature tests that touch the DB need the `RefreshDatabase` trait. The stock `tests/Feature/ExampleTest.php` hits `/`, which queries every table, and does not use it.
+The default database is SQLite (`DB_CONNECTION=sqlite`). Tests run against in-memory SQLite (see `phpunit.xml`), so feature tests that touch the DB need the `RefreshDatabase` trait. HTTP tests must log in with `actingAs(User::factory()->admin()|cashier()->create())`.
 
 ### Architecture
 
-The request flow is **routes/web.php → thin controller → `App\Services\SubscriptionService` → Eloquent models**. There is no API, auth, or policies. Every route either renders the dashboard or redirects back to it with a `success` flash or an `error` validation bag.
+The request flow is **routes/web.php → thin controller → `App\Services\SubscriptionService` → Eloquent models**. There is no API. Staff log in (`Auth\LoginController`); every other route needs `auth` plus a Gate ability via `can:` middleware (Gates in `AppServiceProvider`, roles `admin | cashier` on `users.role`), and POST routes use the `staff-writes` rate limiter. New write routes must get an ability and the dashboard must hide what the user can't do (`@can`). Every route either renders the dashboard or redirects back to it with a `success` flash or an `error` validation bag. Create accounts with `php artisan staff:create <email> --role=admin|cashier`.
 
-- **`SubscriptionService`** (`app/Services/SubscriptionService.php`) holds all the business rules. Controllers only validate input, call the service, and catch `Throwable` so they can show `$e->getMessage()` to the user. Business-rule violations are therefore thrown as plain `Exception`s with Arabic messages, and those messages are shown to the user as-is.
+- **`SubscriptionService`** (`app/Services/SubscriptionService.php`) holds all the business rules. Controllers only validate input and call the service; they do not catch exceptions. Business-rule violations are thrown as `App\Exceptions\BusinessRuleException` with Arabic messages, which `bootstrap/app.php` shows to the user as-is (and does not log). Any other exception is logged and shown only as the generic Arabic error page, so never put user-facing text in other exception types. Create/renew forms send an `idempotency_key` (stored, unique, on `payments`) to stop double submits.
 - **`DashboardController@index`** eager-loads every member, active plan, subscription, and payment into `resources/views/dashboard.blade.php`. That view holds all the forms (add member, create subscription, renew/freeze/unfreeze, pay) and uses inline CSS, not Vite.
 
 #### Domain rules (in SubscriptionService)
@@ -118,7 +118,7 @@ The request flow is **routes/web.php → thin controller → `App\Services\Subsc
 - **Unpaid dues block new work.** `createSubscription` and `requestRenewal` refuse when `Member::hasUnpaidDues()` (any payment with `status = unpaid`).
 - **Payments drive subscription state.** Creating a subscription always creates a `Payment`: either `paid` (if paid now, which makes the subscription `active`) or `unpaid` (the subscription stays `pending`). A renewal only creates an `unpaid` payment. `recordPayment` then activates or extends the subscription. A `pending` subscription restarts from today. An `active` one with a future `ends_at` extends from `ends_at`. An `expired` one restarts from today.
 - **Freeze/unfreeze.** Only `active` subscriptions can be frozen, and only while `frozen_days_used < plan.max_freeze_days`. Unfreezing pushes `ends_at` forward by the frozen days, capped at the remaining freeze allowance, and adds those days to `frozen_days_used`.
-- Mutations that change state run inside `DB::transaction` with `lockForUpdate()` on the payment or subscription row. Keep that pattern for new state changes.
+- Mutations that change state run inside `DB::transaction` with `lockForUpdate()` on the member, payment or subscription row, and re-check rules on the locked row. Lock order: member → subscription, or payment → subscription. Keep that pattern for new state changes.
 
 #### Data model
 

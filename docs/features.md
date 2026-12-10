@@ -13,47 +13,85 @@ This document describes what the application does today, based on the code on `m
 | Tests | PHPUnit ^12.5 (`php artisan test`) |
 | Formatting | Laravel Pint (`vendor/bin/pint`) |
 
-There is no authentication, no authorization/policies, no API, no `lang/` directory (strings are hard-coded Arabic), and no payment-provider integration. Every write action is a POST form protected by Laravel's CSRF middleware, and it redirects back to the dashboard with a `success` flash message or an `error` validation message.
+Staff must log in (see [Staff login and roles](#0-staff-login-and-roles)). There is no API, no `lang/` directory (strings are hard-coded Arabic), and no payment-provider integration. Every write action is a POST form protected by CSRF, a role permission and a rate limit, and it redirects back to the dashboard with a `success` flash message or an `error` validation message.
 
 ## Architecture
 
 ```
-routes/web.php  ->  thin controller (validates input)  ->  App\Services\SubscriptionService (business rules)  ->  Eloquent models
+routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates input)  ->  App\Services\SubscriptionService (business rules)  ->  Eloquent models
 ```
 
-- Controllers catch `Throwable` and show `$e->getMessage()` to the user, so business-rule errors are thrown as plain `Exception`s with Arabic messages.
-- State-changing operations run inside `DB::transaction` and lock the affected row with `lockForUpdate()`.
+- Business-rule violations are thrown as `App\Exceptions\BusinessRuleException` with an Arabic message. `bootstrap/app.php` turns them into a redirect back with that message, and does not log them.
+- Controllers do not catch anything else. Any other exception is logged by Laravel and, with `APP_DEBUG=false`, the user only sees the generic Arabic page `resources/views/errors/500.blade.php`. SQL errors, paths and stack traces are never shown. Arabic pages also exist for 403, 404, 419, 429 and 503.
+- State-changing operations run inside `DB::transaction` and lock the affected rows with `lockForUpdate()`. Lock order is member, then subscription (create/renew), or payment, then subscription (record payment).
 
 ## Routes overview
 
-| Method | URI | Name | Controller action | Feature |
-| --- | --- | --- | --- | --- |
-| GET | `/` | `dashboard` | `DashboardController@index` | [Dashboard](#1-dashboard) |
-| GET | `/members` | `members.index` | `MemberController@index` (redirects to `/`) | [Members](#2-member-management) |
-| POST | `/members` | `members.store` | `MemberController@store` | [Members](#2-member-management) |
-| POST | `/subscriptions` | `subscriptions.store` | `SubscriptionController@store` | [Create subscription](#4-create-a-subscription) |
-| POST | `/subscriptions/{subscription}/renew` | `subscriptions.renew` | `SubscriptionController@renew` | [Renewal](#5-subscription-renewal) |
-| POST | `/subscriptions/{subscription}/freeze` | `subscriptions.freeze` | `SubscriptionController@freeze` | [Freeze](#6-freeze-and-unfreeze) |
-| POST | `/subscriptions/{subscription}/unfreeze` | `subscriptions.unfreeze` | `SubscriptionController@unfreeze` | [Freeze](#6-freeze-and-unfreeze) |
-| POST | `/payments/{payment}/pay` | `payments.pay` | `PaymentController@pay` | [Payments](#7-record-a-payment) |
+| Method | URI | Name | Controller action | Access | Feature |
+| --- | --- | --- | --- | --- | --- |
+| GET | `/login` | `login` | `Auth\LoginController@create` | guests | [Login](#0-staff-login-and-roles) |
+| POST | `/login` | `login.store` | `Auth\LoginController@store` | guests, 5 failed tries/min | [Login](#0-staff-login-and-roles) |
+| POST | `/logout` | `logout` | `Auth\LoginController@destroy` | staff | [Login](#0-staff-login-and-roles) |
+| GET | `/` | `dashboard` | `DashboardController@index` | admin, cashier | [Dashboard](#1-dashboard) |
+| GET | `/members` | `members.index` | `MemberController@index` (redirects to `/`) | admin, cashier | [Members](#2-member-management) |
+| POST | `/members` | `members.store` | `MemberController@store` | admin, cashier | [Members](#2-member-management) |
+| POST | `/subscriptions` | `subscriptions.store` | `SubscriptionController@store` | admin, cashier | [Create subscription](#4-create-a-subscription) |
+| POST | `/subscriptions/{subscription}/renew` | `subscriptions.renew` | `SubscriptionController@renew` | admin, cashier | [Renewal](#5-subscription-renewal) |
+| POST | `/subscriptions/{subscription}/freeze` | `subscriptions.freeze` | `SubscriptionController@freeze` | admin only | [Freeze](#6-freeze-and-unfreeze) |
+| POST | `/subscriptions/{subscription}/unfreeze` | `subscriptions.unfreeze` | `SubscriptionController@unfreeze` | admin only | [Freeze](#6-freeze-and-unfreeze) |
+| POST | `/payments/{payment}/pay` | `payments.pay` | `PaymentController@pay` | admin, cashier | [Payments](#7-record-a-payment) |
+
+All POST routes except login/logout use the `staff-writes` rate limiter (60 requests per minute per user, defined in `AppServiceProvider`).
 
 ---
 
+## 0. Staff login and roles
+
+**Description.** Every page except `/login` needs a logged-in staff account. There is no public registration. Each account has a role:
+
+| Ability (Gate) | admin | cashier |
+| --- | --- | --- |
+| `view-dashboard` | yes | yes |
+| `create-member` | yes | yes |
+| `create-subscription` | yes | yes |
+| `renew-subscription` | yes | yes |
+| `record-payment` | yes | yes |
+| `freeze-subscription` (freeze and unfreeze) | yes | no |
+
+Freeze/unfreeze is admin-only because it moves a subscription's end date outside the normal pay/renew flow. The dashboard hides buttons and forms the user may not use (`@can`), and the routes enforce the same abilities (`can:` middleware), returning an Arabic 403 page.
+
+**Creating accounts.**
+- `php artisan staff:create <email> --role=admin|cashier [--name=...]` asks for the password twice (min 8 characters) and stores it hashed.
+- `php artisan db:seed` runs `StaffSeeder`, which creates one admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` in `.env` if they are set (read through `config('auth.initial_admin')`). No default password is ever created.
+
+**Login rules.** Email and password, optional "remember me". Wrong email and wrong password give the same Arabic message. After 5 failed attempts for the same email and IP, login is locked for 60 seconds. The session ID is regenerated on login, and the session is invalidated on logout.
+
+**Files.**
+- `routes/web.php`, `bootstrap/app.php` (guest/auth redirects, exception rendering)
+- `app/Http/Controllers/Auth/LoginController.php`, `resources/views/auth/login.blade.php`
+- `app/Providers/AppServiceProvider.php` (Gates and the `staff-writes` rate limiter)
+- `app/Models/User.php` (`ROLE_ADMIN`, `ROLE_CASHIER`, `isAdmin()`, `roleLabel()`)
+- `app/Console/Commands/CreateStaffUser.php`, `database/seeders/StaffSeeder.php`
+- `database/migrations/2026_12_10_000001_add_role_to_users_table.php`
+- `tests/Feature/Auth/*`, `tests/Feature/Http/AccessControlTest.php`
+
+**Data.** `users.role` enum `admin | cashier` (default `cashier`). `role` is not mass-assignable.
+
 ## 1. Dashboard
 
-**Description.** A single page that shows everything: the "add member" and "create subscription" forms, a members table with unpaid dues, a subscriptions table with renew/freeze/unfreeze buttons, and a payments table with a "record payment" form for each unpaid row. Success and error messages are shown at the top.
+**Description.** A single page with the logged-in user's name, role and a logout button; the "add member" and "create subscription" forms; a members table with unpaid dues; a subscriptions table with renew/freeze/unfreeze buttons; and a payments table with a "record payment" form for each unpaid row. Success and error messages are shown at the top. Each table is paginated (15 rows per page, newest first), with its own page parameter (`members_page`, `subscriptions_page`, `payments_page`) so paging one table keeps the others where they are.
 
 **Route.** `GET /` (`dashboard`)
 
 **Files.**
 - `app/Http/Controllers/DashboardController.php` (`index`)
-- `resources/views/dashboard.blade.php`
+- `resources/views/dashboard.blade.php`, `resources/views/partials/pagination.blade.php`
 - `tests/Feature/DashboardTest.php`
 
 **Notes.**
-- `index` loads every member (with subscriptions, plans, payments), every active plan (ordered by price), every subscription and every payment. There is no pagination or filtering, so the page will get slower as data grows.
-- The members table calls `$member->hasUnpaidDues()` / `unpaidAmount()` per row, which runs extra queries per member (N+1).
-- Buttons are shown by status: "freeze" only for `active` subscriptions, "unfreeze" only for `frozen` ones, and the payment form only for `unpaid` payments.
+- The unpaid total per member is computed in the members query (`withSum(... as unpaid_amount)`), and relations are eager-loaded with only the needed columns, so the number of queries does not grow with the number of rows (covered by a test).
+- The "create subscription" member list still loads every member, but only `id`, `name` and `phone`. A search box would be the next step for large member lists.
+- Buttons are shown by permission and by status: "freeze" only for `active` subscriptions, "unfreeze" only for `frozen` ones, and the payment form only for `unpaid` payments.
 
 ## 2. Member management
 
@@ -101,10 +139,11 @@ routes/web.php  ->  thin controller (validates input)  ->  App\Services\Subscrip
 - `tests/Feature/Services/SubscriptionServiceTest.php`
 
 **Validation and rules.**
-- `member_id` and `plan_id` required and must exist; `pay_now` optional boolean; `payment_method` optional, one of `cash | card | transfer`.
+- `member_id` and `plan_id` required and must exist; `pay_now` optional boolean; `payment_method` optional, one of `cash | card | transfer`; `idempotency_key` optional string (the form sends a fresh UUID each time it is shown).
 - Refused if the member has any `unpaid` payment (the message shows the unpaid amount).
 - Refused if "pay now" is chosen without a payment method.
-- Runs in a DB transaction.
+- Runs in a DB transaction that first locks the member row, so two simultaneous requests for the same member are handled one after the other and the dues check stays correct.
+- Refused with "تمت معالجة هذا الطلب مسبقاً." if a payment with the same `idempotency_key` already exists (double click or browser resubmit). The key is stored on the created payment, and `payments.idempotency_key` has a unique index, so even two requests that race past the check cannot both be saved. A failed attempt is rolled back and does not use up the key.
 
 **Data.** `subscriptions`: `member_id`, `plan_id`, `starts_at`, `ends_at`, `status` enum `pending | active | frozen | expired | cancelled`, `frozen_at`, `frozen_days_used`. Indexed on `(member_id, status)`.
 
@@ -121,8 +160,7 @@ routes/web.php  ->  thin controller (validates input)  ->  App\Services\Subscrip
 **Rules.**
 - Refused if the member has any unpaid payment.
 - Refused for `frozen` or `cancelled` subscriptions.
-
-**Notes.** Unlike the other mutations, `requestRenewal` does not use a transaction or row lock; the unpaid-dues check is what stops a second renewal invoice from being created.
+- Runs in a DB transaction that locks the member row and then the subscription row, and checks the status of the locked row (not the possibly stale one from the page). The unpaid-dues check then stops a second renewal invoice, and the same `idempotency_key` rule as creation applies.
 
 ## 6. Freeze and unfreeze
 
@@ -165,18 +203,19 @@ routes/web.php  ->  thin controller (validates input)  ->  App\Services\Subscrip
 - Runs in a transaction with `lockForUpdate()` on the payment and the subscription.
 - Refused if the payment is already `paid`, so double-submits cannot pay twice.
 
-**Data.** `payments`: `member_id`, `subscription_id` (nullable, set to null if the subscription is deleted), `amount` decimal(10,2), `status` enum `unpaid | paid | refunded`, `payment_method` enum `cash | card | transfer` (nullable), `paid_at`, `notes`. Indexed on `(member_id, status)`.
+**Data.** `payments`: `member_id`, `subscription_id` (nullable, set to null if the subscription is deleted), `amount` decimal(10,2), `status` enum `unpaid | paid | refunded`, `payment_method` enum `cash | card | transfer` (nullable), `paid_at`, `notes`, `idempotency_key` (nullable, unique). Indexed on `(member_id, status)`.
 
-**Notes.** Payments are entered manually by staff; there is no online payment gateway. Payment rows are the financial history, so status changes should go through `recordPayment`. The `refunded` status exists in the schema but nothing in the code sets it.
+**Notes.** Payments are entered manually by staff (admin or cashier); there is no online payment gateway. Payment rows are the financial history, so status changes should go through `recordPayment`. The `refunded` status exists in the schema but nothing in the code sets it.
 
 ## 8. Demo data (seeder)
 
-**Description.** Seeds three plans and sample members: one with an active, paid monthly subscription, one with an expired subscription and an unpaid invoice (a debtor), and one with no subscription.
+**Description.** Creates the first admin if `ADMIN_EMAIL` / `ADMIN_PASSWORD` are set (`StaffSeeder`), then seeds three plans and sample members: one with an active, paid monthly subscription, one with an expired subscription and an unpaid invoice (a debtor), and one with no subscription.
 
 **Command.** `php artisan migrate --seed` (or `php artisan db:seed`)
 
 **Files.**
-- `database/seeders/DatabaseSeeder.php` (calls `WorkspaceSeeder`)
+- `database/seeders/DatabaseSeeder.php` (calls `StaffSeeder`, then `WorkspaceSeeder`)
+- `database/seeders/StaffSeeder.php`
 - `database/seeders/WorkspaceSeeder.php` (uses `updateOrCreate`, so it can be re-run)
 
 ---
@@ -185,20 +224,25 @@ routes/web.php  ->  thin controller (validates input)  ->  App\Services\Subscrip
 
 These are gaps found in the code, listed so nobody assumes they exist:
 
-- No login, roles or access control: anyone who can reach the app can use every action.
+- No staff management screen: accounts are created with `php artisan staff:create`, and there is no password reset or account deactivation yet.
+- No audit trail of which staff member recorded a payment.
 - No automatic expiry: nothing moves subscriptions to `expired` when `ends_at` passes (no scheduled command in `routes/console.php`). Only the seeder sets `expired`.
 - No cancel action, even though `cancelled` is a valid status.
 - No refunds, even though `refunded` is a valid payment status.
 - No edit/delete for members, and no UI to manage plans.
-- No pagination, search or reports on the dashboard.
+- No search, filters or reports on the dashboard.
 - No English translation files; all strings are hard-coded Arabic.
 
 ## Tests
 
 | File | What it covers |
 | --- | --- |
-| `tests/Feature/Services/SubscriptionServiceTest.php` | All service rules: create (pending/paid, method required, blocked by dues), renewal (invoice only, blocked by dues, blocked for frozen/cancelled), payment (activate pending, extend active, restart expired, no double payment), freeze/unfreeze (allowance, compensation cap, status checks) |
-| `tests/Feature/DashboardTest.php` | Dashboard renders seeded data |
-| `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Stock Laravel examples |
+| `tests/Feature/Services/SubscriptionServiceTest.php` | All service rules: create (pending/paid, method required, blocked by dues), renewal (invoice only, blocked by dues, blocked for frozen/cancelled, re-checks a stale model), payment (activate pending, extend active, restart expired, no double payment), freeze/unfreeze (allowance, compensation cap, status checks), idempotency keys (duplicate refused, rollback keeps key usable, unique index) |
+| `tests/Feature/Auth/LoginTest.php` | Login, same message for wrong email/password, lockout after 5 failures, logout, redirects |
+| `tests/Feature/Auth/StaffAccountsTest.php` | `staff:create` command (hashing, validation), `role` not mass-assignable, `StaffSeeder` |
+| `tests/Feature/Http/AccessControlTest.php` | Guests blocked from every route, cashier vs admin permissions on every write route (no data change when refused), hidden buttons, CSRF (419), rate limit (429) |
+| `tests/Feature/Http/FinancialOperationsTest.php` | Create/renew/pay through the forms, double-submit protection, invalid method, business errors shown and not logged, internal errors logged but never shown, Arabic 404 |
+| `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals, pagination, query count independent of row count |
+| `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Guest redirect to the Arabic login page; stock unit example |
 
 Run with `php artisan test` (or `composer test`).
