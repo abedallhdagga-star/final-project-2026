@@ -31,6 +31,14 @@ class SubscriptionService
                 $this->ensureNoDuplicateRequest($idempotencyKey);
                 $this->ensureMemberCanSubscribe($lockedMember);
 
+                // Read the plan again inside the transaction (shared lock, so
+                // it can't be deactivated or repriced until this commits) and
+                // refuse inactive plans even if the form was stale or forged.
+                $plan = Plan::whereKey($plan->id)->sharedLock()->firstOrFail();
+                if (! $plan->is_active) {
+                    throw new BusinessRuleException('هذه الباقة معطّلة ولا يمكن الاشتراك فيها.');
+                }
+
                 if ($lockedMember->hasUnpaidDues()) {
                     throw new BusinessRuleException(
                         'لا يمكن إنشاء اشتراك جديد لوجود مستحقات مالية سابقة بقيمة: '.$lockedMember->unpaidAmount()

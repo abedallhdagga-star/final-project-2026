@@ -198,8 +198,9 @@ class FinancialRecordProtectionTest extends TestCase
             ->values()
             ->all();
 
-        // The only DELETE route is the member soft delete.
-        $this->assertSame(['members.destroy'], $deleteRoutes);
+        // The only DELETE routes are the member soft delete and deleting a
+        // plan that no subscription uses (PlanManagementTest covers that).
+        $this->assertSame(['members.destroy', 'plans.destroy'], $deleteRoutes);
 
         foreach (Route::getRoutes()->getRoutes() as $route) {
             $this->assertStringNotContainsStringIgnoringCase('force', (string) $route->getName());

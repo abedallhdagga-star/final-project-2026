@@ -29,9 +29,12 @@ class DashboardController extends Controller
             ? Member::query()->where('status', Member::STATUS_ACTIVE)->orderBy('name')->get(['id', 'name', 'phone'])
             : collect();
 
-        $plans = Plan::where('is_active', true)
-            ->orderBy('price')
-            ->get();
+        // One query for both uses: the plans table (admins see every plan,
+        // cashiers only active ones) and the "create subscription" select
+        // (active plans only).
+        $allPlans = Plan::query()->orderByDesc('is_active')->orderBy('price')->orderBy('id')->get();
+        $plans = $allPlans->where('is_active', true)->values();
+        $visiblePlans = Gate::allows('manage-plans') ? $allPlans : $plans;
 
         $subscriptions = Subscription::with(['member:id,name,deleted_at', 'plan:id,name,max_freeze_days'])
             ->latest()
@@ -47,7 +50,7 @@ class DashboardController extends Controller
 
         $stats = $this->statistics(memberCount: $members->total());
 
-        return view('dashboard', compact('stats', 'members', 'memberOptions', 'plans', 'subscriptions', 'payments'));
+        return view('dashboard', compact('stats', 'members', 'memberOptions', 'plans', 'visiblePlans', 'subscriptions', 'payments'));
     }
 
     /**
