@@ -201,6 +201,33 @@ class SubscriptionService
     }
 
     /**
+     * Move every `active` subscription whose end date has passed to
+     * `expired`. The member keeps access for the whole `ends_at` day (the
+     * owner's decision), so a subscription expires on the day after
+     * `ends_at`, never on or before it.
+     *
+     * Frozen subscriptions are skipped (unfreezing moves their end date),
+     * and so are pending, cancelled and already expired ones.
+     *
+     * This is one conditional UPDATE, so it is atomic and idempotent: a
+     * second run (or two overlapping runs) changes nothing more. The status
+     * condition is evaluated again when each row is written, so a
+     * subscription that `recordPayment` has just extended (it holds the
+     * row lock and sets a future `ends_at`) is not expired by mistake.
+     *
+     * @return int Number of subscriptions moved to `expired`.
+     */
+    public function expireEndedSubscriptions(?Carbon $today = null): int
+    {
+        $today = ($today ?? Carbon::today())->copy()->startOfDay();
+
+        return Subscription::query()
+            ->where('status', 'active')
+            ->whereDate('ends_at', '<', $today)
+            ->update(['status' => 'expired']);
+    }
+
+    /**
      * Lock the member row for the rest of the current transaction, so that
      * concurrent create/renew requests for the same member run one after
      * the other and each one sees the previous one's invoice.
