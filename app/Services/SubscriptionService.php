@@ -149,6 +149,13 @@ class SubscriptionService
     public function recordPayment(Payment $payment, User $by, string $paymentMethod = 'cash'): Payment
     {
         return DB::transaction(function () use ($payment, $by, $paymentMethod) {
+            // Same lock order as cancellations: member, then payment, then
+            // subscription. On MySQL, changing payments.status updates the
+            // (member_id, status) index that backs the member foreign key,
+            // so InnoDB takes a shared lock on the member row; a cancel that
+            // already holds the member and waits for this payment would
+            // otherwise deadlock with us.
+            $this->lockMember($payment->member_id);
             $lockedPayment = $this->lockPayment($payment->id);
 
             match ($lockedPayment->status) {
