@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\BusinessRuleException;
+use App\Exceptions\UnexpectedErrorHandling;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -32,6 +33,11 @@ return Application::configure(basePath: dirname(__DIR__))
             return back()->withInput()->withErrors(['error' => $e->getMessage()]);
         });
 
-        // Any other exception is logged by Laravel and, with APP_DEBUG=false,
-        // rendered as the generic Arabic page in resources/views/errors.
+        // Anything else is unexpected: log it with the failing operation,
+        // user and record ids (never request bodies), and show staff only a
+        // fixed Arabic message. Form submits go back to the page with that
+        // message; GET/JSON requests get the generic Arabic error page
+        // (resources/views/errors, requires APP_DEBUG=false in production).
+        $exceptions->context(fn (Throwable $e) => UnexpectedErrorHandling::logContext($e));
+        $exceptions->render(fn (Throwable $e, Request $request) => UnexpectedErrorHandling::render($e, $request));
     })->create();
