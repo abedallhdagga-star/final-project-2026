@@ -97,6 +97,7 @@ composer test                  # clears config cache, then php artisan test
 php artisan test --filter=SomeTest            # single test class or method
 php artisan test tests/Feature/ExampleTest.php
 php artisan test --testsuite=Unit
+CONCURRENCY_TESTS=1 DB_CONNECTION=pgsql DB_DATABASE=<throwaway db> ... php artisan test --group=concurrency   # parallel-process race tests; rebuilds that DB
 
 vendor/bin/pint                # format (Laravel Pint)
 vendor/bin/pint --dirty        # format only changed files
@@ -118,7 +119,7 @@ The request flow is **routes/web.php → thin controller → `App\Services\Subsc
 - **Unpaid dues block new work.** `createSubscription` and `requestRenewal` refuse when `Member::hasUnpaidDues()` (any payment with `status = unpaid`).
 - **Payments drive subscription state.** Creating a subscription always creates a `Payment`: either `paid` (if paid now, which makes the subscription `active`) or `unpaid` (the subscription stays `pending`). A renewal only creates an `unpaid` payment. `recordPayment` then activates or extends the subscription. A `pending` subscription restarts from today. An `active` one with a future `ends_at` extends from `ends_at`. An `expired` one restarts from today.
 - **Freeze/unfreeze.** Only `active` subscriptions can be frozen, and only while `frozen_days_used < plan.max_freeze_days`. Unfreezing pushes `ends_at` forward by the frozen days, capped at the remaining freeze allowance, and adds those days to `frozen_days_used`.
-- Mutations that change state run inside `DB::transaction` with `lockForUpdate()` on the member, payment or subscription row, and re-check rules on the locked row. Lock order: member → subscription, or payment → subscription. Keep that pattern for new state changes.
+- Mutations that change state run inside `DB::transaction` with `lockForUpdate()` on the member, payment or subscription row, and re-check rules on the locked row. Lock order: member → subscription, or payment → subscription. Keep that pattern for new state changes. SQLite has no row locks, so `lockMember` first runs a no-op UPDATE to take SQLite's write lock (PHP 8.3 ignores `transaction_mode`); reuse that helper rather than a bare `lockForUpdate()` on the member row.
 
 #### Data model
 

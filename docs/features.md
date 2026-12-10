@@ -23,7 +23,7 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
 
 - Business-rule violations are thrown as `App\Exceptions\BusinessRuleException` with an Arabic message. `bootstrap/app.php` turns them into a redirect back with that message, and does not log them.
 - Controllers do not catch anything else. Any other exception is logged by Laravel and, with `APP_DEBUG=false`, the user only sees the generic Arabic page `resources/views/errors/500.blade.php`. SQL errors, paths and stack traces are never shown. Arabic pages also exist for 403, 404, 419, 429 and 503.
-- State-changing operations run inside `DB::transaction` and lock the affected rows with `lockForUpdate()`. Lock order is member, then subscription (create/renew), or payment, then subscription (record payment).
+- State-changing operations run inside `DB::transaction` and lock the affected rows with `lockForUpdate()`. Lock order is member, then subscription (create/renew), or payment, then subscription (record payment). See [Concurrency and database support](#concurrency-and-database-support) for what this guarantees on each database.
 
 ## Routes overview
 
@@ -142,7 +142,7 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 - `member_id` and `plan_id` required and must exist; `pay_now` optional boolean; `payment_method` optional, one of `cash | card | transfer`; `idempotency_key` optional string (the form sends a fresh UUID each time it is shown).
 - Refused if the member has any `unpaid` payment (the message shows the unpaid amount).
 - Refused if "pay now" is chosen without a payment method.
-- Runs in a DB transaction that first locks the member row, so two simultaneous requests for the same member are handled one after the other and the dues check stays correct.
+- Runs in one DB transaction: lock the member row, then check unpaid dues on the locked state, then create the subscription and its invoice. Two simultaneous requests for the same member are handled one after the other, so the second one sees the first one's invoice and is refused (verified with parallel processes on SQLite, PostgreSQL and MySQL/MariaDB; see [Concurrency and database support](#concurrency-and-database-support)).
 - Refused with "تمت معالجة هذا الطلب مسبقاً." if a payment with the same `idempotency_key` already exists (double click or browser resubmit). The key is stored on the created payment, and `payments.idempotency_key` has a unique index, so even two requests that race past the check cannot both be saved. A failed attempt is rolled back and does not use up the key.
 
 **Data.** `subscriptions`: `member_id`, `plan_id`, `starts_at`, `ends_at`, `status` enum `pending | active | frozen | expired | cancelled`, `frozen_at`, `frozen_days_used`. Indexed on `(member_id, status)`.
@@ -220,6 +220,28 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 ---
 
+## Concurrency and database support
+
+`createSubscription` and `requestRenewal` lock the member row (`SubscriptionService::lockMember`) before checking dues. How that lock works depends on the database:
+
+| Database | How the member lock works | Verified with parallel requests |
+| --- | --- | --- |
+| PostgreSQL | `SELECT ... FOR UPDATE` on the member row: the second request waits until the first commits | Yes, PostgreSQL 16 locally and in CI |
+| MySQL / MariaDB (InnoDB) | Same, `SELECT ... FOR UPDATE` | Yes, MariaDB locally and MySQL 8.4 in CI |
+| SQLite (default) | SQLite has no row locks and Laravel drops `FOR UPDATE`. On PHP 8.3, transactions also start as `DEFERRED` (Laravel's `transaction_mode` setting only applies on PHP 8.4+). So `lockMember` first runs a no-op `UPDATE members SET id = id WHERE id = ?`, which takes SQLite's database-wide write lock at once. A second request then waits (busy timeout) before it reads anything. | Yes, file-based SQLite locally and in CI |
+
+What the tests showed (`tests/Concurrency/ConcurrentSubscriptionTest.php`, 8 parallel PHP processes per scenario):
+- With the current code, every database gives exactly one subscription or invoice. The other requests get the normal Arabic "unpaid dues" or "already processed" message, and none fail with an error.
+- With the member lock removed, PostgreSQL created duplicate subscriptions and invoices (two unpaid invoices for one member).
+- With only the SQLite no-op write removed, SQLite did not create duplicates, but most requests failed with `database is locked` (an error page for staff).
+
+Limits:
+- SQLite's lock covers the whole database, not one member, so all writes queue behind each other. This is fine for a single front desk. For several busy branches, use PostgreSQL or MySQL.
+- The SQLite busy timeout is PDO's default (60 seconds). A request that waits longer than that fails with an error page, and nothing is saved.
+- These locks cover create and renew. `recordPayment`, `freezeSubscription` and `unfreezeSubscription` also use `lockForUpdate()` and re-check status, but they were not part of the parallel tests. On SQLite, two simultaneous submits of the same payment would most likely end with a `database is locked` error page for the second one, not a double payment, but this is untested.
+
+How to run: `CONCURRENCY_TESTS=1 DB_CONNECTION=pgsql DB_DATABASE=<test db> ... php artisan test --group=concurrency`. The tests rebuild the database they point at, so only point them at a throwaway test database. Without `CONCURRENCY_TESTS=1`, or with an in-memory database, they are skipped. CI's `databases` job runs the full suite plus these tests on SQLite (file), PostgreSQL 16 and MySQL 8.4.
+
 ## Not implemented yet
 
 These are gaps found in the code, listed so nobody assumes they exist:
@@ -242,7 +264,8 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Auth/StaffAccountsTest.php` | `staff:create` command (hashing, validation), `role` not mass-assignable, `StaffSeeder` |
 | `tests/Feature/Http/AccessControlTest.php` | Guests blocked from every route, cashier vs admin permissions on every write route (no data change when refused), hidden buttons, CSRF (419), rate limit (429) |
 | `tests/Feature/Http/FinancialOperationsTest.php` | Create/renew/pay through the forms, double-submit protection, invalid method, business errors shown and not logged, internal errors logged but never shown, Arabic 404 |
+| `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription |
 | `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals, pagination, query count independent of row count |
 | `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Guest redirect to the Arabic login page; stock unit example |
 
-Run with `php artisan test` (or `composer test`).
+Run with `php artisan test` (or `composer test`). The concurrency group is skipped unless `CONCURRENCY_TESTS=1` is set (see [Concurrency and database support](#concurrency-and-database-support)).
