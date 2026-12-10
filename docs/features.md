@@ -54,6 +54,8 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
 | POST | `/payments/{payment}/cancel` | `payments.cancel` | `PaymentController@cancel` | admin, cashier | [Cancel an invoice](#7b-cancel-an-unpaid-invoice) |
 | POST | `/subscriptions/{subscription}/cancel` | `subscriptions.cancel` | `SubscriptionController@cancel` | admin only | [Cancel a subscription](#7c-cancel-a-subscription) |
 | POST | `/payments/{payment}/refunds` | `payments.refunds.store` | `RefundController@store` | admin only | [Refunds](#7d-refunds) |
+| GET | `/reports` | `reports.index` | `ReportController@index` | admin only | [Financial reports](#9-financial-reports) |
+| GET | `/reports/export` | `reports.export` | `ReportController@export` (CSV) | admin only | [Financial reports](#9-financial-reports) |
 
 All write routes (POST, PUT, DELETE) except login/logout use the `staff-writes` rate limiter (60 requests per minute per user, defined in `AppServiceProvider`).
 
@@ -109,10 +111,10 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 - `tests/Feature/DashboardTest.php`
 
 **Notes.**
-- **Summary cards** (not paginated): member count, active subscriptions (with frozen and pending counts out of the total), unpaid invoices (count and amount) and paid payments (count and amount). They come from SQL aggregates: `COUNT(*)` grouped by subscription status, and `COUNT(*), SUM(amount)` grouped by payment status. The member count reuses the members paginator's count. `refunded` payments aren't counted in either amount. Both roles see the cards. Amounts are shown with 2 decimals; on SQLite, `SUM` of a decimal column is calculated in floating point and rounded to 2 decimals.
+- **Summary cards** (not paginated): member count, active subscriptions (with frozen and pending counts out of the total), unpaid invoices (count and amount) and paid payments (count and amount, labelled "إجمالي الدفعات المسددة قبل الاستردادات": the same calculation as before, refunds are not subtracted). Admins also see "صافي الإيراد" = that paid total − the total of all refunds, computed in whole cents (it can be negative), with a link to the financial reports; cashiers don't see it, and the refunds query only runs for admins. They come from SQL aggregates: `COUNT(*)` grouped by subscription status, and `COUNT(*), SUM(amount)` grouped by payment status. The member count reuses the members paginator's count. `refunded` payments aren't counted in either amount. Both roles see the cards. Amounts are shown with 2 decimals; on SQLite, `SUM` of a decimal column is calculated in floating point and rounded to 2 decimals.
 - **Pagination** happens in the database (`LIMIT 15 OFFSET …` plus one `COUNT` per table). Links show Previous/Next, numbered pages around the current one, and the first and last page. Each link keeps the other tables' page numbers (`withQueryString`). There's no search or filter on the dashboard yet.
 - **No N+1 queries:** the unpaid total per member is computed in the members query (`withSum(... as unpaid_amount)`, which follows the same rule as `Member::unpaidAmount()`). Subscriptions eager-load `member:id,name`, `plan:id,name,max_freeze_days` and `cancelledBy:id,name`, and payments eager-load `member:id,name`, `subscription:id,status`, `cancelledBy:id,name` and `refunds.refundedBy:id,name`. `@can` checks in the rows don't run queries.
-- **Query count:** the dashboard runs 18 queries whatever the number of rows (13 before cancellations and refunds added 5 eager loads) (measured with 10, 50 and 200 members, each with 1 subscription and 2 payments). Before #6 it loaded every row and ran 2 extra queries per member: 32, 112 and 412 queries for 10, 50 and 200 members. `DashboardTest::test_query_count_does_not_grow_with_the_number_of_rows` checks the count stays the same (and ≤ 18) when going from 3 to 43 members, each with refunds and a cancelled subscription and invoice.
+- **Query count:** the dashboard runs 18 queries for cashiers and 19 for admins (the refunds total) whatever the number of rows (13 before cancellations and refunds added 5 eager loads) (measured with 10, 50 and 200 members, each with 1 subscription and 2 payments). Before #6 it loaded every row and ran 2 extra queries per member: 32, 112 and 412 queries for 10, 50 and 200 members. `DashboardTest::test_query_count_does_not_grow_with_the_number_of_rows` checks the count stays the same (and ≤ 19) when going from 3 to 43 members, each with refunds and a cancelled subscription and invoice.
 - The "create subscription" member list still loads every member (only `id`, `name` and `phone`, in one query), and only for users who can see that form. A search box would be the next step for very large member lists.
 - Buttons are shown by permission and by status: "freeze" only for `active` subscriptions, "unfreeze" only for `frozen` ones, and the payment form only for `unpaid` payments.
 
@@ -390,6 +392,37 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 - `database/seeders/StaffSeeder.php`
 - `database/seeders/WorkspaceSeeder.php` (uses `updateOrCreate`, so it can be re-run)
 
+## 9. Financial reports
+
+**Description.** A separate Arabic RTL page for admins (`/reports`, linked from the dashboard's top bar and net revenue card) with daily, monthly or yearly reports over an optional from/to date range, and a CSV download of the same report. Read only: there is no route that changes data.
+
+**Routes.** `GET /reports` (`reports.index`, ability `view-reports`) and `GET /reports/export` (`reports.export`, ability `export-reports`). Both abilities are admin only and are checked by the routes, so a cashier gets 403 even with a direct link; guests are sent to login. Other HTTP methods get 405.
+
+**Files.** `app/Services/FinancialReportService.php`, `app/Http/Controllers/ReportController.php`, `app/Support/Money.php`, `resources/views/reports.blade.php`, migration `2026_12_10_000010_add_report_indexes.php`, `config/app.php` (`report_timezone`), tests in `tests/Feature/Reports/`.
+
+**What the page shows.** For the range: paid total, refunds total, net (paid − refunds, may be negative), unpaid now (every unpaid invoice, whatever its date), unpaid issued in the range (invoices created in the range that are still unpaid), cancelled invoices (count and amount by cancellation date); one row per day, month or year (empty periods included) with a total row; and paid/refunded/net by plan and by payment method. No member names or phone numbers are shown or exported.
+
+**Rules (owner's decisions).**
+- Revenue counts on the payment's `paid_at` (cash basis).
+- A refund counts on its own `refunded_at`, so a refund of an earlier payment lowers the net of the period it was made in. It is attributed to the original payment's plan (through its subscription) and payment method.
+- Cancelled invoices are listed apart by `cancelled_at`; they are never revenue and never unpaid.
+- Plan names are the plans' current names. Renaming a plan changes the name shown in old reports, not the amounts (noted on the page and in the CSV). Payments without a subscription are grouped as "بدون باقة".
+- Anomalies are left out of every figure, counted, and shown in a warning with their reasons: payments with the legacy status `refunded`, `paid` payments with no `paid_at`, and refunds of such payments. These rows are never modified.
+
+**Time zone and periods.** Data stays stored in UTC (`app.timezone` is unchanged). Report days, months and years are local to `config('app.report_timezone')`, `Africa/Cairo` by default (env `APP_REPORT_TIMEZONE`), including Egypt's daylight saving time. Each local date's start is converted to UTC with Carbon (no fixed offset), and the range is half-open: `[start of the first local day, start of the local day after the last)`. In SQL the rows are grouped by UTC hour (`strftime` / `to_char` / `DATE_FORMAT`) and PHP adds each hour to its local day, month or year. Cairo's offsets are whole hours, so each UTC hour lies in exactly one local day. In 2026, 24 April has 23 hours (it starts at 01:00 local, UTC 04-23 22:00) and 29 October has 25 hours (UTC 10-28 21:00 to 10-29 22:00); both are tested, and a whole-year test compares every day with converting each row in PHP.
+
+**Money.** Amounts are `decimal(10,2)`. SQLite stores those as floating point, so every sum is taken in SQL as whole cents: `SUM(CAST(ROUND(amount * 100) AS INTEGER|BIGINT|SIGNED))` (`Money::sumCentsSql`), and PHP only adds integers. Output uses `Money::format` (e.g. `-49.90`).
+
+**No double counting, fixed query count.** Paid payments and refunds are summed in separate queries; refunds join their one payment only to check it is valid and to read its plan and method, so a payment with several refunds is counted once. The report runs 9 queries whatever the number of rows, plans or methods, and never loads rows to sum them in PHP.
+
+**Range limits and validation.** `from`/`to` are `Y-m-d` (2000 to 2100), `type` is `day|month|year`. Defaults: daily = this month so far, monthly = this year so far, yearly = the last five calendar years. A daily report covers at most one year and a monthly or yearly report at most ten years; an end date before the start is refused. Errors are shown in Arabic on the reports page. When a month or year is cut by the range, only its days inside the range count (noted on the page).
+
+**CSV.** Streamed (`StreamedResponse`), UTF-8 with a BOM, `text/csv; charset=UTF-8`, file name `financial-report-<type>-<from>-<to>.csv`. Sections: report header, periods with totals, unpaid, by plan, by method, excluded records. Formula injection: every text cell (plan names, labels) that starts with `=`, `+`, `-`, `@`, Tab or CR gets a leading `'` (`ReportController::csvText`). Money cells are plain decimal numbers and counts are integers, so they stay numeric (a negative net stays `-49.90`).
+
+**Indexes (migration `000010`).** `payments(status, paid_at)`, `payments(status, cancelled_at)` and `refunds(refunded_at)`. Only `CREATE INDEX`/`DROP INDEX`: no row, column, constraint or trigger changes (checked on SQLite by comparing `sqlite_master`). SQLite and PostgreSQL use them for the report range filters (checked with EXPLAIN).
+
+**Limits.** The anomaly counts cover all records, not only the range. On MySQL, `TIMESTAMP` values are read in the connection's time zone; the app writes UTC strings and reads them back in the same session time zone, so keep the MySQL session time zone fixed (UTC recommended). The dashboard's net revenue card is all-time and keeps the old paid-total rule (every `paid` row), so it can differ from a report's net when anomalies exist.
+
 ---
 
 ## Permanent records
@@ -424,7 +457,7 @@ These are gaps found in the code, listed so nobody assumes they exist:
 
 - No staff management screen: accounts are created with `php artisan staff:create`, and there is no password reset or account deactivation yet.
 - No audit trail of which staff member recorded a payment (cancellations and refunds do record the user).
-- No search, filters or reports on the dashboard.
+- No search or filters on the dashboard (financial reports are on their own page, see section 9).
 - No English translation files; all strings are hard-coded Arabic.
 
 ## Tests
@@ -451,7 +484,10 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Http/InvoiceDurationTest.php` | Invoice duration fixed at creation: an invoice made at 30 days still grants 30 after the plan changes to 60; invoices made after the change grant 60; pay-now and renewal invoices; several edits don't change earlier invoices; paid invoices and past subscriptions untouched; forged `duration_days`/date fields on the create and pay forms ignored; the model refuses to change the duration; an invoice without a duration is refused, not paid with the current plan duration |
 | `tests/Feature/Database/InvoiceDurationMigrationTest.php` | The duration migration on old data: only unpaid invoices of a subscription get their plan's duration, every other row and column identical; stops without any change when a pending subscription's dates disagree with its plan; `down()`/`up()` keep rows, the status CHECK, RESTRICT foreign keys and the delete trigger |
 | `tests/Feature/Console/ExpireSubscriptionsTest.php` | Automatic expiry: active through the whole end date, expired the day after, never earlier (checked at day boundaries), only `active` rows change, second run changes nothing, no dates or payments touched, renewal of an expired subscription, count-only log, hourly schedule with `withoutOverlapping`/`onOneServer`, `--isolated` |
-| `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals (matching `Member::unpaidAmount()` / `hasUnpaidDues()`), database pagination for all 3 tables, numbered links that keep the other tables' pages, summary statistics (including decimals and an empty database), cashier view, query count independent of row count |
+| `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals (matching `Member::unpaidAmount()` / `hasUnpaidDues()`), database pagination for all 3 tables, numbered links that keep the other tables' pages, summary statistics (including decimals and an empty database), net revenue card for admins only (and negative), cashier view, query count independent of row count |
+| `tests/Feature/Reports/FinancialReportServiceTest.php` | Report figures: Egypt DST days (24 April 2026 = 23 h, 29 October 2026 = 25 h) for payments, refunds and cancellations, a whole-year check against per-row conversion, local month/year edges, half-open ranges, empty periods, exact cents (30 × 0.10, 99,999,999.99), refunds in their own period and negative net, several refunds counted once, attribution to the original plan and method, plan rename, cancelled invoices apart, the two unpaid figures, anomalies excluded and unchanged, fixed query count (9) |
+| `tests/Feature/Reports/ReportPageTest.php` | Guests to login, cashiers 403 on page and CSV, read-only routes (405), Arabic RTL page without member data, anomaly warning, default ranges, Arabic validation errors (end before start, 1-year and 10-year limits, bad dates and type), longest allowed ranges, CSV file content (BOM, header, rows, numbers, negative net) and formula-injection protection |
+| `tests/Feature/Reports/ReportIndexesMigrationTest.php` | The three report indexes exist, and down/up only drop and add them (tables, triggers and rows unchanged) |
 | `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Guest redirect to the Arabic login page; stock unit example |
 
 Run with `php artisan test` (or `composer test`). The concurrency group is skipped unless `CONCURRENCY_TESTS=1` is set (see [Concurrency and database support](#concurrency-and-database-support)).

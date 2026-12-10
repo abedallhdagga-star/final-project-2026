@@ -107,7 +107,7 @@ class DashboardTest extends TestCase
         $many = $this->withoutListeners($count);
 
         $this->assertSame($few, $many, "Dashboard ran $few queries with 3 members and $many with 43.");
-        $this->assertLessThanOrEqual(18, $many, "Dashboard ran $many queries.");
+        $this->assertLessThanOrEqual(19, $many, "Dashboard ran $many queries.");
     }
 
     public function test_subscriptions_and_payments_tables_are_paginated_in_the_database(): void
@@ -166,10 +166,54 @@ class DashboardTest extends TestCase
                 'unpaid_amount' => 15.30,
                 'paid_count' => 2,
                 'paid_amount' => 75.75,
+                'paid_cents' => 7575,
+                'refunded_cents' => null,
+                'net_cents' => null,
             ])
             ->assertSee('15.30')
             ->assertSee('75.75')
-            ->assertSee('عدد المشتركين');
+            ->assertSee('عدد المشتركين')
+            ->assertSee('إجمالي الدفعات المسددة قبل الاستردادات')
+            // Net revenue and the reports link are for admins only.
+            ->assertDontSee('صافي الإيراد')
+            ->assertDontSee('التقارير المالية')
+            ->assertDontSee(route('reports.index'));
+    }
+
+    public function test_admins_see_net_revenue_after_refunds_and_the_reports_link(): void
+    {
+        $member = Member::factory()->create();
+        $admin = User::factory()->admin()->create();
+        $first = Payment::factory()->for($member)->paid()->create(['amount' => 100.10]);
+        $second = Payment::factory()->for($member)->paid()->create(['amount' => 0.20]);
+        Refund::factory()->for($first)->create(['amount' => 40.05, 'refunded_by' => $admin->id]);
+        Refund::factory()->for($first)->create(['amount' => 0.10, 'refunded_by' => $admin->id]);
+        Refund::factory()->for($second)->create(['amount' => 0.20, 'refunded_by' => $admin->id]);
+
+        $this->actingAs($admin)->get('/')
+            ->assertOk()
+            // The paid card keeps its calculation (paid payments, before refunds).
+            ->assertViewHas('stats', fn ($stats) => $stats['paid_amount'] === 100.30 && $stats['paid_cents'] === 10030
+                && $stats['refunded_cents'] === 4035 && $stats['net_cents'] === 5995)
+            ->assertSee('إجمالي الدفعات المسددة قبل الاستردادات')
+            ->assertSee('صافي الإيراد')
+            ->assertSee('59.95')
+            ->assertSee(route('reports.index'));
+    }
+
+    public function test_net_revenue_can_be_negative(): void
+    {
+        // A refund of a payment that is not counted as paid (legacy data)
+        // still counts in the refunds total; the card shows a negative net.
+        $admin = User::factory()->admin()->create();
+        $payment = Payment::factory()->paid()->create(['amount' => 10]);
+        Refund::factory()->for($payment)->create(['amount' => 10, 'refunded_by' => $admin->id]);
+        DB::table('payments')->where('id', $payment->id)->update(['status' => 'refunded']);
+
+        $this->actingAs($admin)->get('/')
+            ->assertOk()
+            ->assertViewHas('stats', fn ($stats) => $stats['net_cents'] === -1000)
+            ->assertSee('-10.00');
     }
 
     public function test_statistics_are_zero_on_an_empty_database(): void

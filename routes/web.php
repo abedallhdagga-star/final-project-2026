@@ -6,6 +6,7 @@ use App\Http\Controllers\MemberController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PlanController;
 use App\Http\Controllers\RefundController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SubscriptionController;
 use Illuminate\Support\Facades\Route;
 
@@ -22,6 +23,14 @@ Route::middleware('auth')->group(function () {
         ->name('dashboard');
 
     Route::get('/members', [MemberController::class, 'index'])->name('members.index');
+
+    // Financial reports: read only, admins only.
+    Route::get('/reports', [ReportController::class, 'index'])
+        ->middleware('can:view-reports')
+        ->name('reports.index');
+    Route::get('/reports/export', [ReportController::class, 'export'])
+        ->middleware('can:export-reports')
+        ->name('reports.export');
 
     // Every state-changing route needs a permission and is rate limited.
     Route::middleware('throttle:staff-writes')->group(function () {

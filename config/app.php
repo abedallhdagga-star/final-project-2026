@@ -67,6 +67,10 @@ return [
 
     'timezone' => 'UTC',
 
+    // Time zone of the financial reports' days, months and years. Data is
+    // still stored in UTC; only report periods and displayed times use it.
+    'report_timezone' => env('APP_REPORT_TIMEZONE', 'Africa/Cairo'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
