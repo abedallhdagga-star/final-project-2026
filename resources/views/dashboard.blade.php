@@ -57,6 +57,14 @@
         .pagination { display: flex; align-items: center; gap: 10px; margin: -16px 0 28px; font-size: 14px; color: var(--text-muted); }
         .pagination a, .pagination span.disabled { padding: 5px 12px; border-radius: 8px; border: 1px solid var(--border-strong); text-decoration: none; color: var(--text); background: var(--surface); }
         .pagination span.disabled { color: var(--text-muted); opacity: .6; }
+        .pagination span.current { padding: 5px 12px; border-radius: 8px; background: var(--primary); color: #fff; border: 1px solid var(--primary); }
+        .pagination .pages { display: flex; gap: 6px; flex-wrap: wrap; }
+        .pagination .summary { margin-inline-start: auto; }
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 24px; }
+        .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+        .stat .label { color: var(--text-muted); font-size: 13px; }
+        .stat .value { font-size: 22px; font-weight: bold; margin-top: 4px; }
+        .stat .hint { color: var(--text-muted); font-size: 12px; }
     </style>
 </head>
 <body>
@@ -84,6 +92,28 @@
             @endforeach
         </div>
     @endif
+
+    <div class="stats" aria-label="ملخص">
+        <div class="stat">
+            <div class="label">عدد المشتركين</div>
+            <div class="value">{{ $stats['members'] }}</div>
+        </div>
+        <div class="stat">
+            <div class="label">الاشتراكات النشطة</div>
+            <div class="value">{{ $stats['subscriptions_by_status']['active'] ?? 0 }}</div>
+            <div class="hint">من أصل {{ $stats['subscriptions'] }} اشتراك (مجمدة: {{ $stats['subscriptions_by_status']['frozen'] ?? 0 }}، بانتظار الدفع: {{ $stats['subscriptions_by_status']['pending'] ?? 0 }})</div>
+        </div>
+        <div class="stat">
+            <div class="label">المستحقات غير المدفوعة</div>
+            <div class="value text-danger">{{ number_format($stats['unpaid_amount'], 2) }}</div>
+            <div class="hint">{{ $stats['unpaid_count'] }} فاتورة</div>
+        </div>
+        <div class="stat">
+            <div class="label">المدفوعات المسددة</div>
+            <div class="value text-success">{{ number_format($stats['paid_amount'], 2) }}</div>
+            <div class="hint">{{ $stats['paid_count'] }} دفعة</div>
+        </div>
+    </div>
 
     <div class="grid">
         @can('create-member')

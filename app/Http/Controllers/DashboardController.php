@@ -6,6 +6,7 @@ use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -22,10 +23,11 @@ class DashboardController extends Controller
             ->paginate(self::PER_PAGE, ['*'], 'members_page')
             ->withQueryString();
 
-        // Only the columns the "create subscription" select needs.
-        $memberOptions = Member::query()
-            ->orderBy('name')
-            ->get(['id', 'name', 'phone']);
+        // Only the columns the "create subscription" select needs, and only
+        // for users who can see that form.
+        $memberOptions = Gate::allows('create-subscription')
+            ? Member::query()->orderBy('name')->get(['id', 'name', 'phone'])
+            : collect();
 
         $plans = Plan::where('is_active', true)
             ->orderBy('price')
@@ -43,6 +45,41 @@ class DashboardController extends Controller
             ->paginate(self::PER_PAGE, ['*'], 'payments_page')
             ->withQueryString();
 
-        return view('dashboard', compact('members', 'memberOptions', 'plans', 'subscriptions', 'payments'));
+        $stats = $this->statistics(memberCount: $members->total());
+
+        return view('dashboard', compact('stats', 'members', 'memberOptions', 'plans', 'subscriptions', 'payments'));
+    }
+
+    /**
+     * Totals for the summary cards, computed in SQL (COUNT / SUM with
+     * GROUP BY): two queries whatever the number of rows. The member count
+     * reuses the members paginator's COUNT query.
+     *
+     * @return array{members: int, subscriptions: int, subscriptions_by_status: array<string, int>, unpaid_count: int, unpaid_amount: float, paid_count: int, paid_amount: float}
+     */
+    private function statistics(int $memberCount): array
+    {
+        $subscriptionsByStatus = Subscription::query()
+            ->selectRaw('status, COUNT(*) as aggregate')
+            ->groupBy('status')
+            ->pluck('aggregate', 'status')
+            ->map(fn ($count) => (int) $count)
+            ->all();
+
+        $payments = Payment::query()
+            ->selectRaw('status, COUNT(*) as count, SUM(amount) as total')
+            ->groupBy('status')
+            ->get()
+            ->keyBy('status');
+
+        return [
+            'members' => $memberCount, // the paginator already counted them
+            'subscriptions' => array_sum($subscriptionsByStatus),
+            'subscriptions_by_status' => $subscriptionsByStatus,
+            'unpaid_count' => (int) ($payments['unpaid']->count ?? 0),
+            'unpaid_amount' => round((float) ($payments['unpaid']->total ?? 0), 2),
+            'paid_count' => (int) ($payments['paid']->count ?? 0),
+            'paid_amount' => round((float) ($payments['paid']->total ?? 0), 2),
+        ];
     }
 }
