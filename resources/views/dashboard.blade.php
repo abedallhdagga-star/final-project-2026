@@ -4,24 +4,49 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>إدارة الاشتراكات </title>
+    <meta name="color-scheme" content="light">
     <style>
-        body { font-family: Tahoma, Arial, sans-serif; margin: 24px; background: #f4f6f9; color: #1f2937; }
-        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 24px; }
-        .card { background: #fff; padding: 16px; border-radius: 8px; border: 1px solid #e5e7eb; }
-        table { width: 100%; border-collapse: collapse; background: #fff; margin-bottom: 24px; border: 1px solid #e5e7eb; }
-        th, td { padding: 10px 12px; border-bottom: 1px solid #e5e7eb; text-align: right; font-size: 14px; }
-        th { background: #f9fafb; }
-        input, select, button { padding: 6px 10px; margin: 4px 0; border-radius: 5px; border: 1px solid #cbd5e1; }
-        button { background: #2563eb; color: #fff; border: none; cursor: pointer; }
-        button:hover { background: #1d4ed8; }
-        .btn-warn { background: #d97706; }
-        .btn-warn:hover { background: #b45309; }
-        .btn-success { background: #15803d; }
-        .btn-success:hover { background: #166534; }
-        .alert-success { background: #dcfce7; color: #166534; padding: 12px; border-radius: 6px; margin-bottom: 16px; }
-        .alert-error { background: #fee2e2; color: #991b1b; padding: 12px; border-radius: 6px; margin-bottom: 16px; }
-        .text-danger { color: #b91c1c; font-weight: bold; }
-        .text-success { color: #15803d; font-weight: bold; }
+        :root {
+            color-scheme: light;
+            --bg: #fbfcfe;
+            --surface: #ffffff;
+            --surface-muted: #f5f8fc;
+            --border: #e8edf3;
+            --border-strong: #d6dee8;
+            --text: #1e293b;
+            --text-muted: #64748b;
+            --primary: #3b82f6;
+            --primary-hover: #2563eb;
+            --primary-soft: #eff6ff;
+            --warn: #f59e0b;
+            --warn-hover: #d97706;
+            --success: #16a34a;
+            --success-hover: #15803d;
+            --danger: #dc2626;
+        }
+        body { font-family: Tahoma, Arial, sans-serif; margin: 0; padding: 28px; background: var(--bg); color: var(--text); line-height: 1.6; }
+        h2 { color: var(--text); margin: 0 0 20px; font-size: 24px; }
+        h3 { color: var(--text); margin: 0 0 12px; font-size: 17px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; margin-bottom: 28px; }
+        .card { background: var(--surface); padding: 20px; border-radius: 12px; border: 1px solid var(--border); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); }
+        table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); margin-bottom: 28px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); }
+        th, td { padding: 12px 14px; border-bottom: 1px solid var(--border); text-align: right; font-size: 14px; }
+        tbody tr:last-child td { border-bottom: none; }
+        tbody tr:hover { background: var(--surface-muted); }
+        th { background: var(--surface-muted); color: var(--text-muted); font-weight: 600; }
+        input, select, button { font-family: inherit; font-size: 14px; padding: 7px 12px; margin: 4px 0; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+        input:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+        input[type="checkbox"] { accent-color: var(--primary); }
+        button { background: var(--primary); color: #fff; border: none; cursor: pointer; transition: background-color .15s ease; }
+        button:hover { background: var(--primary-hover); }
+        .btn-warn { background: var(--warn); }
+        .btn-warn:hover { background: var(--warn-hover); }
+        .btn-success { background: var(--success); }
+        .btn-success:hover { background: var(--success-hover); }
+        .alert-success { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; padding: 12px 14px; border-radius: 10px; margin-bottom: 18px; }
+        .alert-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; padding: 12px 14px; border-radius: 10px; margin-bottom: 18px; }
+        .text-danger { color: var(--danger); font-weight: bold; }
+        .text-success { color: var(--success); font-weight: bold; }
         .inline-form { display: inline-block; margin-left: 4px; }
     </style>
 </head>
