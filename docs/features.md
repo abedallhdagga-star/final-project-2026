@@ -22,7 +22,11 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
 ```
 
 - Business-rule violations are thrown as `App\Exceptions\BusinessRuleException` with an Arabic message. `bootstrap/app.php` turns them into a redirect back with that message, and does not log them.
-- Controllers do not catch anything else. Any other exception is logged by Laravel and, with `APP_DEBUG=false`, the user only sees the generic Arabic page `resources/views/errors/500.blade.php`. SQL errors, paths and stack traces are never shown. Arabic pages also exist for 403, 404, 419, 429 and 503.
+- Controllers don't catch anything else, and none of them shows an exception message (a test checks this). Any other exception is unexpected and handled by `App\Exceptions\UnexpectedErrorHandling`, wired up in `bootstrap/app.php`:
+  - **Form submits (POST):** the user is sent back to the page with a fixed Arabic message, "حدث خطأ غير متوقع أثناء تنفيذ العملية. يرجى المحاولة مرة أخرى، وإذا استمرت المشكلة تواصل مع المسؤول.". This happens even when `APP_DEBUG=true`.
+  - **Pages (GET) and JSON requests:** with `APP_DEBUG=false`, the user gets the generic Arabic page `resources/views/errors/500.blade.php`. With `APP_DEBUG=true`, Laravel's developer error page is shown, so production must use `APP_DEBUG=false`.
+  - **Logging:** Laravel logs the full exception (message, file, line, stack trace) at `error` level, with this context: `operation` (route name), `exception_class`, `user_id` (plus Laravel's `userId`), `records` (route model ids, such as `subscription` or `payment`), `input` (only `member_id`, `plan_id`, `payment_method`, `pay_now`), `method` and `path`. Request bodies, passwords, session or CSRF tokens and idempotency keys are never added. One caveat: a database exception's own message includes its SQL and bound values, so it can contain data such as a phone number.
+  - **Unchanged:** validation errors, business-rule messages (`BusinessRuleException`), login redirects and the Arabic 403, 404, 419, 429 and 503 pages work as before, and none of them is logged as an error.
 - State-changing operations run inside `DB::transaction` and lock the affected rows with `lockForUpdate()`. Lock order is member, then subscription (create/renew), or payment, then subscription (record payment). See [Concurrency and database support](#concurrency-and-database-support) for what this guarantees on each database.
 
 ## Routes overview
@@ -263,7 +267,8 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Auth/LoginTest.php` | Login, same message for wrong email/password, lockout after 5 failures, logout, redirects |
 | `tests/Feature/Auth/StaffAccountsTest.php` | `staff:create` command (hashing, validation), `role` not mass-assignable, `StaffSeeder` |
 | `tests/Feature/Http/AccessControlTest.php` | Guests blocked from every route, cashier vs admin permissions on every write route (no data change when refused), hidden buttons, CSRF (419), rate limit (429) |
-| `tests/Feature/Http/FinancialOperationsTest.php` | Create/renew/pay through the forms, double-submit protection, invalid method, business errors shown and not logged, internal errors logged but never shown, Arabic 404 |
+| `tests/Feature/Http/FinancialOperationsTest.php` | Create/renew/pay through the forms, double-submit protection, invalid method, business errors shown and not logged, Arabic 404 |
+| `tests/Feature/Http/ErrorDisclosureTest.php` | Unexpected errors on all 5 service-backed write routes, with `APP_DEBUG` on and off: only the safe Arabic message is shown, nothing leaks into the page or session, and the error is logged with operation, class, user and record ids but no password or token. A database error on GET shows the 500 page. Validation, business-rule, 403 and 404 responses still work and aren't logged. No controller contains `getMessage(`, `catch (Throwable` or `getTrace`. |
 | `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription |
 | `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals, pagination, query count independent of row count |
 | `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Guest redirect to the Arabic login page; stock unit example |

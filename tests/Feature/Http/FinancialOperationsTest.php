@@ -8,12 +8,10 @@ use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
-use App\Services\SubscriptionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Str;
-use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -140,27 +138,6 @@ class FinancialOperationsTest extends TestCase
             ->assertSessionHasErrors(['error' => 'لا يمكن إنشاء اشتراك جديد لوجود مستحقات مالية سابقة بقيمة: 30']);
 
         Exceptions::assertNotReported(BusinessRuleException::class);
-    }
-
-    public function test_internal_errors_are_logged_but_never_shown_to_the_user(): void
-    {
-        config(['app.debug' => false]);
-        Exceptions::fake();
-
-        $this->mock(SubscriptionService::class)
-            ->shouldReceive('requestRenewal')
-            ->andThrow(new RuntimeException('SQLSTATE[HY000]: secret table /var/www/app'));
-
-        $subscription = Subscription::factory()->create(['status' => 'active']);
-
-        $this->actingAs($this->cashier)
-            ->post(route('subscriptions.renew', $subscription))
-            ->assertStatus(500)
-            ->assertSee('حدث خطأ غير متوقع')
-            ->assertDontSee('SQLSTATE')
-            ->assertDontSee('/var/www');
-
-        Exceptions::assertReported(RuntimeException::class);
     }
 
     public function test_unknown_records_show_the_arabic_404_page(): void
