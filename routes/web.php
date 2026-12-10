@@ -4,6 +4,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PlanController;
 use App\Http\Controllers\SubscriptionController;
 use Illuminate\Support\Facades\Route;
 
@@ -35,6 +36,19 @@ Route::middleware('auth')->group(function () {
         Route::delete('/members/{member}', [MemberController::class, 'destroy'])
             ->middleware('can:manage-members')
             ->name('members.destroy');
+
+        Route::post('/plans', [PlanController::class, 'store'])
+            ->middleware('can:manage-plans')
+            ->name('plans.store');
+        Route::put('/plans/{plan}', [PlanController::class, 'update'])
+            ->middleware('can:manage-plans')
+            ->name('plans.update');
+        Route::post('/plans/{plan}/status', [PlanController::class, 'updateStatus'])
+            ->middleware('can:manage-plans')
+            ->name('plans.status');
+        Route::delete('/plans/{plan}', [PlanController::class, 'destroy'])
+            ->middleware('can:manage-plans')
+            ->name('plans.destroy');
 
         Route::prefix('subscriptions')->name('subscriptions.')->group(function () {
             Route::post('/', [SubscriptionController::class, 'store'])

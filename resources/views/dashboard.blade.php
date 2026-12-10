@@ -48,6 +48,10 @@
         .row-edit { display: inline-block; margin-left: 4px; vertical-align: middle; }
         .row-edit summary { cursor: pointer; color: var(--primary-hover); padding: 7px 4px; }
         .row-edit[open] { display: block; margin-bottom: 6px; }
+        textarea { font-family: inherit; font-size: 14px; padding: 7px 12px; margin: 4px 0; border-radius: 8px; border: 1px solid var(--border-strong); width: 100%; box-sizing: border-box; }
+        .row-muted td { color: var(--text-muted); }
+        .plan-form label { display: block; font-size: 13px; color: var(--text-muted); }
+        .plan-form input, .plan-form textarea { display: block; width: 100%; max-width: 320px; box-sizing: border-box; }
         .alert-success { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; padding: 12px 14px; border-radius: 10px; margin-bottom: 18px; }
         .alert-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; padding: 12px 14px; border-radius: 10px; margin-bottom: 18px; }
         .text-danger { color: var(--danger); font-weight: bold; }
@@ -177,7 +181,94 @@
             </form>
         </div>
         @endcan
+
+        @can('manage-plans')
+        <div class="card">
+            <h3>إضافة باقة جديدة</h3>
+            <form class="plan-form" method="POST" action="{{ route('plans.store') }}">
+                @csrf
+                <div><label>اسم الباقة<input type="text" name="name" value="{{ old('name') }}" placeholder="اسم الباقة" required maxlength="255"></label></div>
+                <div><label>السعر<input type="number" name="price" value="{{ old('price') }}" placeholder="السعر" required min="0.01" step="0.01"></label></div>
+                <div><label>المدة بالأيام<input type="number" name="duration_days" value="{{ old('duration_days') }}" placeholder="المدة بالأيام" required min="1" max="3650"></label></div>
+                <div><label>أيام التجميد المسموحة<input type="number" name="max_freeze_days" value="{{ old('max_freeze_days', 0) }}" placeholder="أيام التجميد المسموحة" required min="0" max="365"></label></div>
+                <div><label>الوصف (اختياري)<textarea name="description" placeholder="الوصف (اختياري)" maxlength="1000" rows="2">{{ old('description') }}</textarea></label></div>
+                <button type="submit">إضافة الباقة</button>
+            </form>
+        </div>
+        @endcan
     </div>
+
+    <h3>الباقات</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>الباقة</th>
+                <th>الوصف</th>
+                <th>السعر</th>
+                <th>المدة</th>
+                <th>أيام التجميد</th>
+                <th>الحالة</th>
+                @can('manage-plans')
+                <th>الإجراءات</th>
+                @endcan
+            </tr>
+        </thead>
+        <tbody>
+            @forelse($visiblePlans as $plan)
+                <tr @class(['row-muted' => ! $plan->is_active])>
+                    <td>{{ $plan->name }}</td>
+                    <td>{{ $plan->description }}</td>
+                    <td>{{ number_format((float) $plan->price, 2) }}</td>
+                    <td>{{ $plan->duration_days }} يوم</td>
+                    <td>{{ $plan->max_freeze_days }}</td>
+                    <td>
+                        <span class="{{ $plan->is_active ? 'text-success' : 'text-danger' }}">{{ $plan->statusLabel() }}</span>
+                    </td>
+                    @can('manage-plans')
+                    <td>
+                        <details class="row-edit">
+                            <summary>تعديل</summary>
+                            <form class="plan-form" method="POST" action="{{ route('plans.update', $plan) }}">
+                                @csrf
+                                @method('PUT')
+                                <div><label>اسم الباقة<input type="text" name="name" value="{{ $plan->name }}" placeholder="اسم الباقة" required maxlength="255"></div>
+                                <div><label>السعر<input type="number" name="price" value="{{ $plan->price }}" placeholder="السعر" required min="0.01" step="0.01"></div>
+                                <div><label>المدة بالأيام<input type="number" name="duration_days" value="{{ $plan->duration_days }}" placeholder="المدة بالأيام" required min="1" max="3650"></div>
+                                <div><label>أيام التجميد المسموحة<input type="number" name="max_freeze_days" value="{{ $plan->max_freeze_days }}" placeholder="أيام التجميد المسموحة" required min="0" max="365"></div>
+                                <div><label>الوصف (اختياري)<textarea name="description" placeholder="الوصف (اختياري)" maxlength="1000" rows="2">{{ $plan->description }}</textarea></label></div>
+                                <button type="submit">حفظ التعديلات</button>
+                            </form>
+                        </details>
+
+                        @if($plan->is_active)
+                            <form class="inline-form" method="POST" action="{{ route('plans.status', $plan) }}"
+                                  onsubmit="return confirm('هل تريد تعطيل هذه الباقة؟ لن تظهر في الاشتراكات الجديدة، والاشتراكات الحالية لن تتغير.');">
+                                @csrf
+                                <input type="hidden" name="is_active" value="0">
+                                <button class="btn-warn" type="submit">تعطيل</button>
+                            </form>
+                        @else
+                            <form class="inline-form" method="POST" action="{{ route('plans.status', $plan) }}">
+                                @csrf
+                                <input type="hidden" name="is_active" value="1">
+                                <button class="btn-success" type="submit">تفعيل</button>
+                            </form>
+                        @endif
+
+                        <form class="inline-form" method="POST" action="{{ route('plans.destroy', $plan) }}"
+                              onsubmit="return confirm('هل تريد حذف هذه الباقة نهائياً؟ لا يمكن حذف باقة مرتبطة بأي اشتراك؛ عطّلها بدلاً من ذلك.');">
+                            @csrf
+                            @method('DELETE')
+                            <button class="btn-danger" type="submit">حذف</button>
+                        </form>
+                    </td>
+                    @endcan
+                </tr>
+            @empty
+                <tr><td colspan="7">لا توجد باقات.</td></tr>
+            @endforelse
+        </tbody>
+    </table>
 
     <h3>المشتركون وحالة المستحقات</h3>
     <table>

@@ -42,6 +42,10 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
 | PUT | `/members/{member}` | `members.update` | `MemberController@update` | admin only | [Members](#2-member-management) |
 | POST | `/members/{member}/status` | `members.status` | `MemberController@updateStatus` | admin, cashier | [Members](#2-member-management) |
 | DELETE | `/members/{member}` | `members.destroy` | `MemberController@destroy` | admin only | [Members](#2-member-management) |
+| POST | `/plans` | `plans.store` | `PlanController@store` | admin only | [Plans](#3-plans) |
+| PUT | `/plans/{plan}` | `plans.update` | `PlanController@update` | admin only | [Plans](#3-plans) |
+| POST | `/plans/{plan}/status` | `plans.status` | `PlanController@updateStatus` | admin only | [Plans](#3-plans) |
+| DELETE | `/plans/{plan}` | `plans.destroy` | `PlanController@destroy` | admin only | [Plans](#3-plans) |
 | POST | `/subscriptions` | `subscriptions.store` | `SubscriptionController@store` | admin, cashier | [Create subscription](#4-create-a-subscription) |
 | POST | `/subscriptions/{subscription}/renew` | `subscriptions.renew` | `SubscriptionController@renew` | admin, cashier | [Renewal](#5-subscription-renewal) |
 | POST | `/subscriptions/{subscription}/freeze` | `subscriptions.freeze` | `SubscriptionController@freeze` | admin only | [Freeze](#6-freeze-and-unfreeze) |
@@ -62,6 +66,7 @@ All write routes (POST, PUT, DELETE) except login/logout use the `staff-writes` 
 | `create-member` | yes | no |
 | `manage-members` (edit, delete) | yes | no |
 | `change-member-status` (deactivate, reactivate) | yes | yes |
+| `manage-plans` (add, edit, activate/deactivate, delete unused) | yes | no |
 | `create-subscription` | yes | yes |
 | `renew-subscription` | yes | yes |
 | `record-payment` | yes | yes |
@@ -172,17 +177,32 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 ## 3. Plans
 
-**Description.** Plans define the price, the duration in days, and how many freeze days a subscription may use. Only active plans (`is_active = true`) are offered in the "create subscription" form. There is no UI to create or edit plans; they come from the seeder.
+**Description.** Plans define the name, optional description, price, duration in days, and how many freeze days a subscription may use, plus whether the plan is active. The dashboard has a "الباقات" table. Admins see every plan, with inactive ones greyed out and marked "معطّلة", and get an "إضافة باقة جديدة" form plus "تعديل" (inline form), "تعطيل"/"تفعيل" and "حذف" in each row. Cashiers see only active plans and no management controls; they use active plans in the "create subscription" form. Deactivating and deleting ask for confirmation.
 
-**Routes.** None (read-only via the dashboard).
+**Routes.** `POST /plans` (`plans.store`), `PUT /plans/{plan}` (`plans.update`), `POST /plans/{plan}/status` (`plans.status`), `DELETE /plans/{plan}` (`plans.destroy`). All need the admin-only `manage-plans` ability (403 for cashiers, login redirect for guests), CSRF and the `staff-writes` rate limit.
 
 **Files.**
-- `app/Models/Plan.php`
-- `database/migrations/2026_12_09_163526_create_plans_table.php`
-- `database/factories/PlanFactory.php`
-- `database/seeders/WorkspaceSeeder.php` (daily 15.00 / 1 day / 0 freeze days, weekly 30.00 / 7 days / 2, monthly 45.00 / 30 days / 7)
+- `app/Http/Controllers/PlanController.php` (validation with Arabic messages)
+- `app/Services/PlanService.php` (`createPlan`, `updatePlan`, `setActive`, `deletePlan`)
+- `app/Models/Plan.php` (`statusLabel()`, delete guard)
+- `app/Services/SubscriptionService.php` (`createSubscription` refuses inactive plans)
+- `database/migrations/2026_12_09_163526_create_plans_table.php`, `database/migrations/2026_12_10_000006_add_description_to_plans_table.php`
+- `database/factories/PlanFactory.php`, `database/seeders/WorkspaceSeeder.php`
+- `tests/Feature/Http/PlanManagementTest.php`
 
-**Data.** `plans`: `name`, `price` decimal(10,2), `duration_days`, `max_freeze_days` (default 7), `is_active` (default true). Deleting a plan that has subscriptions is blocked (`restrictOnDelete`).
+**Validation (add and edit).** `name` required, max 255; `description` optional, max 1000; `price` required, number, greater than 0, at most 2 decimals, at most 99,999,999.99 (the `decimal(10,2)` column); `duration_days` required whole number 1 to 3650; `max_freeze_days` required whole number 0 to 365 and not more than `duration_days`. Every message is in Arabic. Editing never changes `is_active`.
+
+**Editing.** Changes only the plan row (locked in a transaction). Existing subscriptions keep their dates and status, and every payment keeps the amount it was created with. New subscriptions and new invoices use the plan's current price and duration. Each invoice keeps the duration it was created with (`payments.duration_days`, see [Record a payment](#7-record-a-payment)), so changing a plan's duration never changes what an unpaid invoice grants: an invoice created at 30 days still grants 30 days when it is paid after the plan was changed to 60, and invoices created after the change grant 60. The freeze allowance is still read from the plan when a subscription is frozen or unfrozen.
+
+**Activate / deactivate.** An inactive plan is not offered in the "create subscription" form, and `createSubscription` re-reads the plan inside its transaction (shared lock) and refuses an inactive one with "هذه الباقة معطّلة ولا يمكن الاشتراك فيها.", so a stale or forged form doesn't work. Deactivating changes no subscription or payment. Subscriptions already on the plan keep working under the existing rules: their invoices can be paid, and they can be renewed, frozen, unfrozen and expire as before.
+
+**Delete.**
+- A plan that any subscription points at, whatever its status (including expired and cancelled), can't be deleted. The admin gets "لا يمكن حذف هذه الباقة لأنها مرتبطة باشتراكات (حتى المنتهية أو الملغاة). يمكنك تعطيلها بدلاً من حذفها." and should deactivate it instead.
+- A plan that was never used by any subscription can be deleted. It has no history, so this loses nothing. Payments don't reference plans.
+- Protection layers: `PlanService::deletePlan` locks the plan row and checks for subscriptions on the locked row (and `createSubscription` takes a shared lock on the plan, so a subscription can't be added between the check and the delete); `Plan`'s `deleting` event refuses any plan that has subscriptions; and the database foreign key `subscriptions.plan_id` is `ON DELETE RESTRICT`. Nothing cascades.
+- Plans have no delete trigger, because deleting unused plans is allowed. The `members`, `subscriptions` and `payments` triggers are unchanged.
+
+**Data.** `plans`: `name`, `description` (text, nullable), `price` decimal(10,2), `duration_days`, `max_freeze_days` (default 7), `is_active` (default true).
 
 ## 4. Create a subscription
 
@@ -245,7 +265,7 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 ## 7. Record a payment
 
 **Description.** Staff mark an unpaid invoice as paid and choose the method (cash, card or transfer). Paying the invoice also updates its subscription:
-- `pending` subscription: starts today, ends after the plan duration, becomes `active`.
+- `pending` subscription: starts today, ends after the invoice's duration, becomes `active`.
 - `active` subscription with a future `ends_at`: extended from the current `ends_at`.
 - `active` with a past `ends_at`, or `expired`: restarts from today, becomes `active`.
 - `frozen` or `cancelled`: payment is recorded, subscription is unchanged.
@@ -263,8 +283,11 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 - `payment_method` required, one of `cash | card | transfer`.
 - Runs in a transaction with `lockForUpdate()` on the payment and the subscription.
 - Refused if the payment is already `paid`, so double-submits cannot pay twice.
+- The number of days granted is the invoice's own `duration_days`, never the plan's current duration. It is copied from the plan when the invoice is created (by `createSubscription` and `requestRenewal`, which read the plan inside their transaction with a shared lock), it is not a form field, and the `Payment` model refuses to change it once set. An invoice for a subscription without a duration is refused with the generic error message and nothing is written, rather than guessing a duration.
 
-**Data.** `payments`: `member_id`, `subscription_id` (nullable, set to null if the subscription is deleted), `amount` decimal(10,2), `status` enum `unpaid | paid | refunded`, `payment_method` enum `cash | card | transfer` (nullable), `paid_at`, `notes`, `idempotency_key` (nullable, unique). Indexed on `(member_id, status)`.
+**Invoices created before this column existed.** Migration `2026_12_10_000007_add_duration_days_to_payments_table.php` gives each existing *unpaid* invoice of a subscription its plan's current duration (owner's decision). Plans could not be edited before that release, so that is the duration the invoice was created with. Paid and refunded invoices, invoices with no subscription, subscriptions, plans and timestamps are not changed. Before changing anything the migration checks the evidence in the data: a pending subscription's dates were set from the plan's duration when its unpaid invoice was created, so if any of them no longer matches its plan's duration (a plan changed directly in the database), the migration stops before adding the column, names the invoice ids, and changes nothing. Their duration then has to be decided by hand. `down()` only drops the column.
+
+**Data.** `payments`: `member_id`, `subscription_id` (nullable; subscriptions are never deleted), `amount` decimal(10,2), `status` enum `unpaid | paid | refunded`, `payment_method` enum `cash | card | transfer` (nullable), `paid_at`, `notes`, `idempotency_key` (nullable, unique), `duration_days` (days the invoice grants when paid; fixed at creation, null for invoices with no subscription and for paid invoices older than the column). Indexed on `(member_id, status)`.
 
 **Notes.** Payments are entered manually by staff (admin or cashier); there is no online payment gateway. Payment rows are the financial history, so status changes should go through `recordPayment`. The `refunded` status exists in the schema but nothing in the code sets it.
 
@@ -341,7 +364,6 @@ These are gaps found in the code, listed so nobody assumes they exist:
 - No audit trail of which staff member recorded a payment.
 - No cancel action, even though `cancelled` is a valid status.
 - No refunds, even though `refunded` is a valid payment status.
-- No UI to manage plans.
 - No search, filters or reports on the dashboard.
 - No English translation files; all strings are hard-coded Arabic.
 
@@ -358,9 +380,12 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription |
 | `tests/Feature/Http/MemberManagementTest.php`, `tests/Unit/MemberStatusTest.php` | Member edit/status/delete: each operation for admin, cashier and guest (allowed or 403/login with no data change), CSRF, buttons and confirmations by role, edit validation (empty, bad email, too long, arrays, unique phone/email except own), 404 for missing members, editing and deactivating change no subscription or payment, inactive members blocked from create/renew but can still pay and aren't offered in the form, soft delete only, deleted members hidden from lists and counts, delete refused with active/frozen/pending subscription or unpaid dues, members with only completed history deleted with all history kept, deleted member rejected everywhere, delete re-checks on the locked row, safe message on unexpected errors |
 | `tests/Feature/Database/FinancialRecordProtectionTest.php` | All financial foreign keys are RESTRICT; the database refuses to hard delete a member with subscriptions or payments, or a subscription with payments (rows unchanged, links kept); UI delete is a soft delete that changes only `deleted_at`/`updated_at` and keeps subscriptions, invoices and payments; a soft-deleted member with history still can't be hard deleted; `forceDelete()` on members and `delete()` on payments/subscriptions are blocked; the only DELETE route is `members.destroy`; no code calls `forceDelete(` or deletes financial rows |
+| `tests/Feature/Http/PlanManagementTest.php` | Plans: admin sees all plans with details and status, cashier sees only active ones and no controls; cashier and guest refused for add/edit/deactivate/delete (no data change), CSRF; valid add (usable at once), 16 invalid inputs refused on add and edit with Arabic messages; edit changes no subscription or payment and keeps status; 404 for missing plans; activate/deactivate; inactive plan not offered and refused by the server (also with a stale model); deactivating changes no subscription or payment; existing subscriptions on an inactive plan can still be paid, frozen, unfrozen, renewed and expire; delete refused for a plan with a subscription of each status, also by the model guard and the foreign key; unused plan deleted; delete re-checks on the locked row; safe message on unexpected errors; confirmations |
 | `tests/Feature/Database/PermanentRecordsTriggerTest.php` | The triggers exist; a direct `DELETE` of one row and raw `DELETE FROM` SQL (with and without `WHERE`) are refused on all three tables with the clear message, rows unchanged (including a member with no history); `TRUNCATE` refused on PostgreSQL; member soft delete, create, pay, renew, freeze/unfreeze, edit, deactivate and expiry still work |
 | `tests/Feature/Database/PreventDeletesMigrationTest.php` | The trigger migration's `down()`/`up()` only drop/create triggers (rows unchanged); the SQLite table rebuild of the foreign key migration keeps the triggers |
 | `tests/Feature/Database/RestrictDeletesMigrationTest.php` | Runs the foreign key migration's `down()`/`up()` on a database with data: rows, columns and indexes identical, only delete rules change; status CHECK constraints still reject bad values; hard deletes refused afterwards |
+| `tests/Feature/Http/InvoiceDurationTest.php` | Invoice duration fixed at creation: an invoice made at 30 days still grants 30 after the plan changes to 60; invoices made after the change grant 60; pay-now and renewal invoices; several edits don't change earlier invoices; paid invoices and past subscriptions untouched; forged `duration_days`/date fields on the create and pay forms ignored; the model refuses to change the duration; an invoice without a duration is refused, not paid with the current plan duration |
+| `tests/Feature/Database/InvoiceDurationMigrationTest.php` | The duration migration on old data: only unpaid invoices of a subscription get their plan's duration, every other row and column identical; stops without any change when a pending subscription's dates disagree with its plan; `down()`/`up()` keep rows, the status CHECK, RESTRICT foreign keys and the delete trigger |
 | `tests/Feature/Console/ExpireSubscriptionsTest.php` | Automatic expiry: active through the whole end date, expired the day after, never earlier (checked at day boundaries), only `active` rows change, second run changes nothing, no dates or payments touched, renewal of an expired subscription, count-only log, hourly schedule with `withoutOverlapping`/`onOneServer`, `--isolated` |
 | `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals (matching `Member::unpaidAmount()` / `hasUnpaidDues()`), database pagination for all 3 tables, numbered links that keep the other tables' pages, summary statistics (including decimals and an empty database), cashier view, query count independent of row count |
 | `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Guest redirect to the Arabic login page; stock unit example |

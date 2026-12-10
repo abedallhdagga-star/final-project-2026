@@ -76,6 +76,7 @@ class WorkspaceSeeder extends Seeder
             ],
             [
                 'amount' => $monthlyPlan->price,
+                'duration_days' => $monthlyPlan->duration_days,
                 'status' => 'paid',
                 'payment_method' => 'cash',
                 'paid_at' => $today->copy()->subDays(10),
@@ -113,6 +114,7 @@ class WorkspaceSeeder extends Seeder
             ],
             [
                 'amount' => $weeklyPlan->price,
+                'duration_days' => $weeklyPlan->duration_days,
                 'status' => 'unpaid',
                 'payment_method' => null,
                 'paid_at' => null,
