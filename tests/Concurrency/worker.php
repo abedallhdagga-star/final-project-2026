@@ -5,15 +5,21 @@
  * connection), so the concurrency tests can fire real parallel requests.
  *
  * Usage: php tests/Concurrency/worker.php <action> <id> <idempotencyKey|-> <startAtMicrotime>
- *   action: create (id = member id, uses the first plan), create-paid, renew (id = subscription id)
+ *   action: create (id = member id, uses the first plan), create-paid, renew (id = subscription id),
+ *           pay, cancel-invoice, refund (id = payment id; refund is 30.00, key = idempotency key),
+ *           cancel-subscription (id = subscription id). Cancellations and refunds run as the first admin.
  *
  * Prints one JSON line: {"result": "ok" | "business" | "error", "message": "..."}.
  */
 
 use App\Exceptions\BusinessRuleException;
 use App\Models\Member;
+use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Models\User;
+use App\Services\CancellationService;
+use App\Services\RefundService;
 use App\Services\SubscriptionService;
 use Illuminate\Contracts\Console\Kernel;
 
@@ -29,9 +35,13 @@ $service = $app->make(SubscriptionService::class);
 
 // Load everything first, then wait for the shared start time so all workers
 // hit the service at (almost) the same moment.
-$member = $action === 'renew' ? null : Member::findOrFail((int) $id);
-$subscription = $action === 'renew' ? Subscription::findOrFail((int) $id) : null;
-$plan = Plan::query()->orderBy('id')->firstOrFail();
+$onPayment = in_array($action, ['pay', 'cancel-invoice', 'refund'], true);
+$onSubscription = in_array($action, ['renew', 'cancel-subscription'], true);
+$member = $onPayment || $onSubscription ? null : Member::findOrFail((int) $id);
+$subscription = $onSubscription ? Subscription::findOrFail((int) $id) : null;
+$payment = $onPayment ? Payment::findOrFail((int) $id) : null;
+$plan = Plan::query()->orderBy('id')->first();
+$admin = User::query()->where('role', User::ROLE_ADMIN)->orderBy('id')->first();
 
 $wait = (float) $startAt - microtime(true);
 if ($wait > 0) {
@@ -43,6 +53,10 @@ try {
         'create' => $service->createSubscription($member, $plan, idempotencyKey: $key),
         'create-paid' => $service->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash', idempotencyKey: $key),
         'renew' => $service->requestRenewal($subscription, $key),
+        'pay' => $service->recordPayment($payment, 'cash'),
+        'cancel-invoice' => $app->make(CancellationService::class)->cancelInvoice($payment, $admin, 'سبب'),
+        'cancel-subscription' => $app->make(CancellationService::class)->cancelSubscription($subscription, $admin, 'سبب'),
+        'refund' => $app->make(RefundService::class)->refund($payment, $admin, '30.00', 'سبب', $key),
     };
     $out = ['result' => 'ok', 'message' => ''];
 } catch (BusinessRuleException $e) {

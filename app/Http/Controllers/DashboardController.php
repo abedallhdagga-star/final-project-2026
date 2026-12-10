@@ -36,13 +36,13 @@ class DashboardController extends Controller
         $plans = $allPlans->where('is_active', true)->values();
         $visiblePlans = Gate::allows('manage-plans') ? $allPlans : $plans;
 
-        $subscriptions = Subscription::with(['member:id,name,deleted_at', 'plan:id,name,max_freeze_days'])
+        $subscriptions = Subscription::with(['member:id,name,deleted_at', 'plan:id,name,max_freeze_days', 'cancelledBy:id,name'])
             ->latest()
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE, ['*'], 'subscriptions_page')
             ->withQueryString();
 
-        $payments = Payment::with('member:id,name,deleted_at')
+        $payments = Payment::with(['member:id,name,deleted_at', 'subscription:id,status', 'cancelledBy:id,name', 'refunds.refundedBy:id,name'])
             ->latest()
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE, ['*'], 'payments_page')

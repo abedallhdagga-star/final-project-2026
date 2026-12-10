@@ -50,5 +50,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('renew-subscription', $staff);
         Gate::define('record-payment', $staff);
         Gate::define('freeze-subscription', $admin);
+        Gate::define('cancel-invoice', $staff); // unpaid invoices only
+        Gate::define('cancel-subscription', $admin);
+        Gate::define('refund-payment', $admin);
     }
 }

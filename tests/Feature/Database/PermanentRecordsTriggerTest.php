@@ -90,9 +90,9 @@ class PermanentRecordsTriggerTest extends TestCase
 
     public function test_the_triggers_exist(): void
     {
-        $expected = ['prevent_delete_members', 'prevent_delete_payments', 'prevent_delete_subscriptions'];
+        $expected = ['prevent_delete_members', 'prevent_delete_payments', 'prevent_delete_refunds', 'prevent_delete_subscriptions'];
         if (DB::getDriverName() === 'pgsql') {
-            $expected = [...$expected, 'prevent_truncate_members', 'prevent_truncate_payments', 'prevent_truncate_subscriptions'];
+            $expected = [...$expected, 'prevent_truncate_members', 'prevent_truncate_payments', 'prevent_truncate_refunds', 'prevent_truncate_subscriptions'];
             sort($expected);
         }
 

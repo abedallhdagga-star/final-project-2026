@@ -57,6 +57,7 @@
         .text-danger { color: var(--danger); font-weight: bold; }
         .text-success { color: var(--success); font-weight: bold; }
         .inline-form { display: inline-block; margin-left: 4px; }
+        .audit-note { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
         .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
         .topbar h2 { margin: 0; }
         .user-box { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 14px; }
@@ -369,15 +370,22 @@
                     <td>{{ $sub->plan->name }}</td>
                     <td>{{ $sub->starts_at?->toDateString() }}</td>
                     <td>{{ $sub->ends_at?->toDateString() }}</td>
-                    <td>{{ $sub->status }}</td>
+                    <td>
+                        {{ $sub->status }}
+                        @if($sub->status === 'cancelled' && $sub->cancelled_at)
+                            <div class="audit-note">ملغى في {{ $sub->cancelled_at->format('Y-m-d H:i') }} بواسطة {{ $sub->cancelledBy?->name }}<br>السبب: {{ $sub->cancellation_reason }}</div>
+                        @endif
+                    </td>
                     <td>{{ $sub->frozen_days_used }} / {{ $sub->plan->max_freeze_days }}</td>
                     <td>
                         @can('renew-subscription')
+                        @if($sub->status !== 'cancelled')
                         <form class="inline-form" method="POST" action="{{ route('subscriptions.renew', $sub) }}">
                             @csrf
                             <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                             <button type="submit">طلب تجديد</button>
                         </form>
+                        @endif
                         @endcan
 
                         @can('freeze-subscription')
@@ -393,6 +401,20 @@
                                 @csrf
                                 <button class="btn-success" type="submit">فك التجميد</button>
                             </form>
+                        @endif
+                        @endcan
+
+                        @can('cancel-subscription')
+                        @if(in_array($sub->status, ['active', 'frozen', 'pending'], true))
+                        <details class="row-edit">
+                            <summary>إلغاء الاشتراك</summary>
+                            <form method="POST" action="{{ route('subscriptions.cancel', $sub) }}"
+                                  onsubmit="return confirm('هل تريد إلغاء هذا الاشتراك فوراً؟ ستُلغى معه فواتيره غير المسددة. لن تتغير الدفعات المسددة ولن يُنشأ استرداد تلقائي.');">
+                                @csrf
+                                <label>سبب الإلغاء<textarea name="reason" required maxlength="500" rows="2"></textarea></label>
+                                <button class="btn-danger" type="submit">تأكيد إلغاء الاشتراك</button>
+                            </form>
+                        </details>
                         @endif
                         @endcan
                     </td>
@@ -419,11 +441,22 @@
             @forelse($payments as $payment)
                 <tr>
                     <td>{{ $payment->member->name }}@if($payment->member->trashed()) <span class="badge">محذوف</span>@endif</td>
-                    <td>{{ $payment->amount }}</td>
+                    <td>
+                        {{ $payment->amount }}
+                        @if($payment->refunds->isNotEmpty())
+                            <div class="audit-note">المسترد: {{ \App\Services\RefundService::refundedAmount($payment) }}</div>
+                        @endif
+                    </td>
                     <td>
                         <span class="{{ $payment->status === 'paid' ? 'text-success' : 'text-danger' }}">
                             {{ $payment->status }}
                         </span>
+                        @if($payment->status === 'cancelled' && $payment->cancelled_at)
+                            <div class="audit-note">ملغاة في {{ $payment->cancelled_at->format('Y-m-d H:i') }} بواسطة {{ $payment->cancelledBy?->name }}<br>السبب: {{ $payment->cancellation_reason }}</div>
+                        @endif
+                        @foreach($payment->refunds as $refund)
+                            <div class="audit-note">استرداد {{ $refund->amount }} في {{ $refund->refunded_at->format('Y-m-d H:i') }} بواسطة {{ $refund->refundedBy?->name }}<br>السبب: {{ $refund->reason }}</div>
+                        @endforeach
                     </td>
                     <td>{{ $payment->notes }}</td>
                     <td>
@@ -441,8 +474,36 @@
                             @else
                                 غير مدفوع
                             @endcan
-                        @else
+
+                            @can('cancel-invoice')
+                            <details class="row-edit">
+                                <summary>إلغاء الفاتورة</summary>
+                                <form method="POST" action="{{ route('payments.cancel', $payment) }}"
+                                      onsubmit="return confirm('هل تريد إلغاء هذه الفاتورة غير المسددة؟ لن تُحذف، ولن تُحسب مستحقاً على المشترك.{{ $payment->subscription?->status === 'pending' ? ' سيُلغى معها اشتراكها المعلّق.' : '' }}');">
+                                    @csrf
+                                    <label>سبب الإلغاء<textarea name="reason" required maxlength="500" rows="2"></textarea></label>
+                                    <button class="btn-danger" type="submit">تأكيد إلغاء الفاتورة</button>
+                                </form>
+                            </details>
+                            @endcan
+                        @elseif($payment->status === 'paid')
                             مدفوع ({{ $payment->paid_at?->toDateString() }})
+
+                            @can('refund-payment')
+                            <details class="row-edit">
+                                <summary>استرداد</summary>
+                                <form method="POST" action="{{ route('payments.refunds.store', $payment) }}"
+                                      onsubmit="return confirm('هل تريد تسجيل هذا الاسترداد؟ لا يمكن حذفه أو تعديله بعد تسجيله، ولن يُلغى الاشتراك تلقائياً.');">
+                                    @csrf
+                                    <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+                                    <label>المبلغ (الحد الأقصى {{ number_format((float) $payment->amount - (float) \App\Services\RefundService::refundedAmount($payment), 2, '.', '') }})<input type="number" name="amount" step="0.01" min="0.01" required></label>
+                                    <label>سبب الاسترداد<textarea name="reason" required maxlength="500" rows="2"></textarea></label>
+                                    <button class="btn-danger" type="submit">تأكيد الاسترداد</button>
+                                </form>
+                            </details>
+                            @endcan
+                        @elseif($payment->status === 'cancelled')
+                            ملغاة
                         @endif
                     </td>
                 </tr>

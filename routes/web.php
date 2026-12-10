@@ -5,6 +5,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PlanController;
+use App\Http\Controllers\RefundController;
 use App\Http\Controllers\SubscriptionController;
 use Illuminate\Support\Facades\Route;
 
@@ -63,10 +64,19 @@ Route::middleware('auth')->group(function () {
             Route::post('/{subscription}/unfreeze', [SubscriptionController::class, 'unfreeze'])
                 ->middleware('can:freeze-subscription')
                 ->name('unfreeze');
+            Route::post('/{subscription}/cancel', [SubscriptionController::class, 'cancel'])
+                ->middleware('can:cancel-subscription')
+                ->name('cancel');
         });
 
         Route::post('/payments/{payment}/pay', [PaymentController::class, 'pay'])
             ->middleware('can:record-payment')
             ->name('payments.pay');
+        Route::post('/payments/{payment}/cancel', [PaymentController::class, 'cancel'])
+            ->middleware('can:cancel-invoice')
+            ->name('payments.cancel');
+        Route::post('/payments/{payment}/refunds', [RefundController::class, 'store'])
+            ->middleware('can:refund-payment')
+            ->name('payments.refunds.store');
     });
 });

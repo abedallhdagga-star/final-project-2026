@@ -8,6 +8,7 @@ use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Services\Concerns\LocksMembers;
+use App\Services\Concerns\LocksPayments;
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,7 @@ use LogicException;
 
 class SubscriptionService
 {
-    use LocksMembers;
+    use LocksMembers, LocksPayments;
 
     public function createSubscription(
         Member $member,
@@ -126,11 +127,14 @@ class SubscriptionService
     public function recordPayment(Payment $payment, string $paymentMethod = 'cash'): Payment
     {
         return DB::transaction(function () use ($payment, $paymentMethod) {
-            $lockedPayment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
+            $lockedPayment = $this->lockPayment($payment->id);
 
-            if ($lockedPayment->status === 'paid') {
-                throw new BusinessRuleException('هذه الدفعة مسددة بالفعل.');
-            }
+            match ($lockedPayment->status) {
+                'unpaid' => null,
+                'paid' => throw new BusinessRuleException('هذه الدفعة مسددة بالفعل.'),
+                'cancelled' => throw new BusinessRuleException('هذه الفاتورة ملغاة ولا يمكن تسديدها.'),
+                default => throw new BusinessRuleException('لا يمكن تسديد هذه الفاتورة.'),
+            };
 
             $lockedPayment->update([
                 'status' => 'paid',
