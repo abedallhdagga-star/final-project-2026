@@ -1,47 +1,64 @@
-<laravel-boost-guidelines>
-# Laravel Application
+# CLAUDE.md — Jawwal Pay
 
-This repository contains a Laravel application. Complete the following setup before working on the user's request.
+## Project overview
+- Repository: `abedallhdagga-star/jawwal-pay`
+- Framework: Laravel `^13.17`
+- Runtime: PHP `^8.3`
+- Frontend build: Vite `^8`, Tailwind CSS `^4`
+- JavaScript modules: ES modules (`"type": "module"`)
+- Main folders: `app/`, `bootstrap/`, `config/`, `database/`, `public/`, `resources/`, `routes/`, `storage/`, `tests/`.
+- Treat this as a payment-related application. Do not assume a payment provider, API contract, or business flow unless it is confirmed by the existing code or documentation.
 
-## Prerequisites
+## First steps
+1. Read `AGENTS.md`, `README.md`, `.env.example`, `composer.json`, and `package.json`.
+2. Inspect the relevant routes, controllers, models, migrations, services, views, and tests before editing.
+3. Check the installed PHP and Composer versions:
+   ```powershell
+   php -v
+   composer -V
+   ```
+4. Follow the repository's existing setup instructions. Typical commands:
+   ```powershell
+   composer install
+   Copy-Item .env.example .env
+   php artisan key:generate
+   npm install
+   php artisan migrate
+   npm run build
+   ```
+   Do not overwrite an existing `.env` file.
 
-Verify that PHP and Composer are available:
+## Development rules
+- Preserve Laravel conventions and the current project architecture; do not introduce another framework.
+- Make the smallest coherent change that solves the request.
+- Reuse existing services, validation rules, policies, components, and naming conventions.
+- Keep controllers thin; put reusable business logic in appropriate service/action classes when the project already follows that pattern.
+- Add or update migrations, validation, authorization, and automated tests whenever behavior or data changes.
+- Do not change dependencies or framework versions unless explicitly required.
+- Keep UI changes consistent with the existing design and responsive behavior.
+- Support Arabic and English where the existing UI supports localization. Preserve translation conventions and RTL/LTR behavior.
 
-```sh
-php -v
-composer -V
-```
+## Payment and security requirements
+- Treat payment, wallet, transaction, and customer data as sensitive.
+- Never expose, commit, or log secrets, API keys, access tokens, card data, or personal data.
+- Never store raw card numbers or CVV. Use the payment provider's approved tokenization/hosted-payment flow if one exists.
+- Verify payment status on the server using authenticated provider callbacks/API responses; never trust a browser redirect or client-submitted status as proof of payment.
+- Make payment/financial operations idempotent and protect against duplicate callbacks or repeated submissions.
+- Validate callback signatures, authorization, amounts, currency, transaction references, and state transitions according to the provider's documented contract.
+- Use database transactions for related financial updates. Keep an auditable transaction history; do not silently rewrite completed financial records.
+- Do not invent provider endpoints, credentials, webhook formats, or production behavior. If documentation or sandbox credentials are missing, ask before implementing the integration.
+- Never run destructive database commands or alter production data without explicit approval.
 
-If either command is unavailable, detect the user's operating system and install the prerequisites with the appropriate command:
-
-macOS:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/mac/8.5)"
-```
-
-Windows PowerShell:
-
+## Verification before finishing
+Run the most relevant checks available:
 ```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://php.new/install/windows/8.5'))
+php artisan test
+npm run build
 ```
+Also run focused tests for the changed feature. If a command cannot run because dependencies, credentials, or services are unavailable, report that clearly instead of claiming success.
 
-Linux:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/linux/8.5)"
-```
-
-After installation, ask the user to restart their terminal. If the agent needs the restarted shell to continue, ask the user to reopen their terminal and rerun their original prompt.
-
-## Agent Setup
-
-Install Laravel Boost from the application root before making application changes:
-
-```sh
-composer require laravel/boost --dev
-php artisan boost:install
-```
-
-Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
-</laravel-boost-guidelines>
+## Working style
+- Explain the plan briefly before substantial changes.
+- Inspect before editing; avoid speculative rewrites.
+- Keep changes focused and provide a concise summary of files changed, checks run, and any remaining risks.
+- Ask one clear question when a required business rule or provider detail is unknown.
