@@ -43,6 +43,7 @@ class AppServiceProvider extends ServiceProvider
 
         Gate::define('view-dashboard', $staff);
         Gate::define('create-member', $admin);
+        Gate::define('manage-members', $admin); // edit, activate/deactivate, delete
         Gate::define('create-subscription', $staff);
         Gate::define('renew-subscription', $staff);
         Gate::define('record-payment', $staff);

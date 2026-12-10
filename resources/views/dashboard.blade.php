@@ -43,6 +43,11 @@
         .btn-warn:hover { background: var(--warn-hover); }
         .btn-success { background: var(--success); }
         .btn-success:hover { background: var(--success-hover); }
+        .btn-danger { background: var(--danger); }
+        .btn-danger:hover { background: #b91c1c; }
+        .row-edit { display: inline-block; margin-left: 4px; vertical-align: middle; }
+        .row-edit summary { cursor: pointer; color: var(--primary-hover); padding: 7px 4px; }
+        .row-edit[open] { display: block; margin-bottom: 6px; }
         .alert-success { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; padding: 12px 14px; border-radius: 10px; margin-bottom: 18px; }
         .alert-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; padding: 12px 14px; border-radius: 10px; margin-bottom: 18px; }
         .text-danger { color: var(--danger); font-weight: bold; }
@@ -180,7 +185,11 @@
             <tr>
                 <th>الاسم</th>
                 <th>الجوال</th>
+                <th>الحالة</th>
                 <th>المستحقات غير المدفوعة</th>
+                @can('manage-members')
+                <th>الإجراءات</th>
+                @endcan
             </tr>
         </thead>
         <tbody>
@@ -189,15 +198,51 @@
                     <td>{{ $member->name }}</td>
                     <td>{{ $member->phone }}</td>
                     <td>
+                        <span class="{{ $member->isActive() ? 'text-success' : 'text-danger' }}">{{ $member->statusLabel() }}</span>
+                    </td>
+                    <td>
                         @if((float) $member->unpaid_amount > 0)
                             <span class="text-danger">{{ number_format((float) $member->unpaid_amount, 2) }} (يوجد مستحق يمنع التجديد)</span>
                         @else
                             <span class="text-success">لا توجد مستحقات</span>
                         @endif
                     </td>
+                    @can('manage-members')
+                    <td>
+                        <details class="row-edit">
+                            <summary>تعديل</summary>
+                            <form method="POST" action="{{ route('members.update', $member) }}">
+                                @csrf
+                                @method('PUT')
+                                <div><input type="text" name="name" value="{{ $member->name }}" placeholder="اسم المشترك" required></div>
+                                <div><input type="text" name="phone" value="{{ $member->phone }}" placeholder="رقم الجوال" required></div>
+                                <div><input type="email" name="email" value="{{ $member->email }}" placeholder="البريد الإلكتروني (اختياري)"></div>
+                                <button type="submit">حفظ التعديلات</button>
+                            </form>
+                        </details>
+
+                        <form class="inline-form" method="POST" action="{{ route('members.status', $member) }}">
+                            @csrf
+                            @if($member->isActive())
+                                <input type="hidden" name="status" value="inactive">
+                                <button class="btn-warn" type="submit">تعطيل</button>
+                            @else
+                                <input type="hidden" name="status" value="active">
+                                <button class="btn-success" type="submit">تفعيل</button>
+                            @endif
+                        </form>
+
+                        <form class="inline-form" method="POST" action="{{ route('members.destroy', $member) }}"
+                              onsubmit="return confirm('هل تريد حذف هذا المشترك؟ لا يمكن حذف من لديه اشتراكات أو سجلات مالية.');">
+                            @csrf
+                            @method('DELETE')
+                            <button class="btn-danger" type="submit">حذف</button>
+                        </form>
+                    </td>
+                    @endcan
                 </tr>
             @empty
-                <tr><td colspan="3">لا يوجد مشتركون حتى الآن.</td></tr>
+                <tr><td colspan="6">لا يوجد مشتركون حتى الآن.</td></tr>
             @endforelse
         </tbody>
     </table>

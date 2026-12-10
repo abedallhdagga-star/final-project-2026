@@ -26,6 +26,15 @@ Route::middleware('auth')->group(function () {
         Route::post('/members', [MemberController::class, 'store'])
             ->middleware('can:create-member')
             ->name('members.store');
+        Route::put('/members/{member}', [MemberController::class, 'update'])
+            ->middleware('can:manage-members')
+            ->name('members.update');
+        Route::post('/members/{member}/status', [MemberController::class, 'updateStatus'])
+            ->middleware('can:manage-members')
+            ->name('members.status');
+        Route::delete('/members/{member}', [MemberController::class, 'destroy'])
+            ->middleware('can:manage-members')
+            ->name('members.destroy');
 
         Route::prefix('subscriptions')->name('subscriptions.')->group(function () {
             Route::post('/', [SubscriptionController::class, 'store'])

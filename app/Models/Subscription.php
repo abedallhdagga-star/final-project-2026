@@ -31,7 +31,9 @@ class Subscription extends Model
 
     public function member(): BelongsTo
     {
-        return $this->belongsTo(Member::class);
+        // Keep showing the member on financial records even if they were
+        // soft deleted later.
+        return $this->belongsTo(Member::class)->withTrashed();
     }
 
     public function plan(): BelongsTo
