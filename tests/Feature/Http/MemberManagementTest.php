@@ -94,7 +94,15 @@ class MemberManagementTest extends TestCase
         }
     }
 
-    #[DataProvider('permissions')]
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function operations(): array
+    {
+        return ['edit' => ['edit'], 'deactivate' => ['deactivate'], 'delete' => ['delete']];
+    }
+
+    #[DataProvider('operations')]
     public function test_guests_cannot_use_member_operations(string $operation): void
     {
         $member = Member::factory()->create();
@@ -106,7 +114,7 @@ class MemberManagementTest extends TestCase
         $this->assertSame($before, $this->snapshot());
     }
 
-    #[DataProvider('permissions')]
+    #[DataProvider('operations')]
     public function test_member_operations_need_a_csrf_token(string $operation): void
     {
         $member = Member::factory()->create();
