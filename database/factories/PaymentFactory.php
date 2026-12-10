@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Models\Member;
 use App\Models\Payment;
+use App\Models\Subscription;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -27,6 +28,19 @@ class PaymentFactory extends Factory
             'paid_at' => null,
             'notes' => null,
         ];
+    }
+
+    /**
+     * Like SubscriptionService, an invoice for a subscription carries the
+     * plan duration in force when it is created.
+     */
+    public function configure(): static
+    {
+        return $this->afterMaking(function (Payment $payment) {
+            if ($payment->subscription_id !== null && $payment->duration_days === null) {
+                $payment->duration_days = Subscription::find($payment->subscription_id)?->plan?->duration_days;
+            }
+        });
     }
 
     public function paid(string $method = 'cash'): static

@@ -7,6 +7,7 @@ use Database\Factories\PaymentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use LogicException;
 
 class Payment extends Model
 {
@@ -22,12 +23,25 @@ class Payment extends Model
         'paid_at',
         'notes',
         'idempotency_key',
+        'duration_days',
     ];
 
     protected $casts = [
         'amount' => 'decimal:2',
         'paid_at' => 'datetime',
+        'duration_days' => 'integer',
     ];
+
+    protected static function booted(): void
+    {
+        // The duration is fixed when the invoice is created, so paying it
+        // later grants what was agreed then, whatever the plan says now.
+        static::updating(function (Payment $payment) {
+            if ($payment->isDirty('duration_days') && $payment->getOriginal('duration_days') !== null) {
+                throw new LogicException('Invoice duration is fixed when the invoice is created and cannot be changed.');
+            }
+        });
+    }
 
     public function member(): BelongsTo
     {

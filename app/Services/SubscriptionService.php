@@ -11,6 +11,7 @@ use App\Services\Concerns\LocksMembers;
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 
 class SubscriptionService
 {
@@ -69,6 +70,7 @@ class SubscriptionService
                     'paid_at' => $payNow ? now() : null,
                     'notes' => 'رسوم اشتراك: '.$plan->name,
                     'idempotency_key' => $idempotencyKey,
+                    'duration_days' => $plan->duration_days,
                 ]);
 
                 return $subscription;
@@ -83,10 +85,17 @@ class SubscriptionService
                 // Same lock order as createSubscription (member first), then the
                 // subscription, so the checks below use the current state.
                 $member = $this->lockMember($subscription->member_id);
-                $lockedSub = Subscription::with('plan')
-                    ->whereKey($subscription->id)
+                $lockedSub = Subscription::whereKey($subscription->id)
                     ->lockForUpdate()
                     ->firstOrFail();
+
+                // Read the plan inside the transaction with a shared lock, so
+                // the price and duration copied onto the invoice are the ones
+                // in force now and can't change until this commits.
+                $lockedSub->setRelation(
+                    'plan',
+                    Plan::whereKey($lockedSub->plan_id)->sharedLock()->firstOrFail()
+                );
 
                 $this->ensureNoDuplicateRequest($idempotencyKey);
                 $this->ensureMemberCanSubscribe($member);
@@ -108,6 +117,7 @@ class SubscriptionService
                     'status' => 'unpaid',
                     'notes' => 'تجديد اشتراك: '.$lockedSub->plan->name,
                     'idempotency_key' => $idempotencyKey,
+                    'duration_days' => $lockedSub->plan->duration_days,
                 ]);
             });
         });
@@ -129,13 +139,14 @@ class SubscriptionService
             ]);
 
             if ($lockedPayment->subscription_id) {
-                $subscription = Subscription::with('plan')
-                    ->whereKey($lockedPayment->subscription_id)
+                $subscription = Subscription::whereKey($lockedPayment->subscription_id)
                     ->lockForUpdate()
                     ->first();
 
                 if ($subscription) {
-                    $durationDays = $subscription->plan->duration_days;
+                    // Grant the duration fixed on the invoice when it was
+                    // created, not the plan's current duration.
+                    $durationDays = $this->invoiceDurationDays($lockedPayment, $subscription);
 
                     if ($subscription->status === 'pending') {
                         $startsAt = Carbon::today();
@@ -238,6 +249,22 @@ class SubscriptionService
             ->where('status', 'active')
             ->whereDate('ends_at', '<', $today)
             ->update(['status' => 'expired']);
+    }
+
+    /**
+     * The number of days an invoice grants when it is paid: the plan
+     * duration copied onto the invoice when it was created.
+     */
+    private function invoiceDurationDays(Payment $payment, Subscription $subscription): int
+    {
+        if ($payment->duration_days === null) {
+            // Every invoice for a subscription gets its duration when it is
+            // created, and the migration filled older unpaid ones. Never fall
+            // back to the plan's current duration: it may have changed.
+            throw new LogicException("Invoice {$payment->id} has no fixed duration.");
+        }
+
+        return $payment->duration_days;
     }
 
     /**
