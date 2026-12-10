@@ -106,6 +106,12 @@
             @can('manage-staff')
                 <a class="btn-plain topbar-link" href="{{ route('staff.index') }}">الموظفون</a>
             @endcan
+            @can('close-own-cash')
+                <a class="btn-plain topbar-link" href="{{ route('cash-closing.own') }}">إغلاق الصندوق</a>
+            @endcan
+            @can('view-cash-closings')
+                <a class="btn-plain topbar-link" href="{{ route('cash-closings.index') }}">إغلاقات الصندوق</a>
+            @endcan
             <a class="btn-plain topbar-link" href="{{ route('account.password.edit') }}">كلمة المرور</a>
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
                 @csrf

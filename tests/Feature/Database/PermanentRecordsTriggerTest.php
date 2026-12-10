@@ -90,11 +90,12 @@ class PermanentRecordsTriggerTest extends TestCase
 
     public function test_the_triggers_exist(): void
     {
-        $expected = ['prevent_delete_members', 'prevent_delete_payments', 'prevent_delete_refunds', 'prevent_delete_subscriptions'];
+        $tables = ['members', 'payments', 'refunds', 'subscriptions', 'cash_closings', 'cash_closing_items', 'cash_closing_adjustments'];
+        $expected = array_map(fn ($table) => "prevent_delete_{$table}", $tables);
         if (DB::getDriverName() === 'pgsql') {
-            $expected = [...$expected, 'prevent_truncate_members', 'prevent_truncate_payments', 'prevent_truncate_refunds', 'prevent_truncate_subscriptions'];
-            sort($expected);
+            $expected = [...$expected, ...array_map(fn ($table) => "prevent_truncate_{$table}", $tables)];
         }
+        sort($expected);
 
         $this->assertSame($expected, $this->triggerNames());
     }

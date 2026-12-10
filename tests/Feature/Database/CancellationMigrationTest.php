@@ -40,6 +40,16 @@ class CancellationMigrationTest extends TestCase
         return $this->migration('2026_12_10_000010_add_report_indexes.php');
     }
 
+    private function refundSource(): Migration
+    {
+        return $this->migration('2026_12_10_000012_add_refund_source_and_method.php');
+    }
+
+    private function cashClosing(): Migration
+    {
+        return $this->migration('2026_12_10_000013_create_cash_closing_tables.php');
+    }
+
     /**
      * @return array<string, list<array<string, mixed>>>
      */
@@ -103,7 +113,10 @@ class CancellationMigrationTest extends TestCase
 
     public function test_up_and_down_keep_every_row_constraint_and_trigger(): void
     {
-        $this->reportIndexes()->down(); // later migration, rolled back first
+        // Later migrations that build on refunds, rolled back first.
+        $this->cashClosing()->down();
+        $this->refundSource()->down();
+        $this->reportIndexes()->down();
         $this->refunds()->down();
         $this->cancellation()->down();
         $triggers = $this->triggerNames();
@@ -142,6 +155,8 @@ class CancellationMigrationTest extends TestCase
         $this->cancellation()->up();
         $this->refunds()->up();
         $this->reportIndexes()->up();
+        $this->refundSource()->up();
+        $this->cashClosing()->up();
         $this->assertSame($before, $this->rows());
     }
 

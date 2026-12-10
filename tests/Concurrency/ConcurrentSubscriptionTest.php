@@ -2,12 +2,16 @@
 
 namespace Tests\Concurrency;
 
+use App\Models\CashClosing;
+use App\Models\CashClosingItem;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Refund;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Services\CashClosingService;
+use App\Services\FinancialReportService;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Group;
@@ -171,6 +175,81 @@ class ConcurrentSubscriptionTest extends TestCase
 
         $this->assertSame(0, count(array_filter($results, fn ($r) => $r['result'] === 'error')), json_encode($results, JSON_UNESCAPED_UNICODE));
         $this->assertSame(1, User::where('role', 'admin')->where('is_active', true)->count());
+    }
+
+    public function test_deactivating_a_drawer_owner_while_refunds_leave_it_neither_deadlocks_nor_slips_through(): void
+    {
+        $admin = User::query()->orderBy('id')->first();
+        $cashier = User::factory()->cashier()->create();
+        $payments = collect(range(1, self::WORKERS / 2))->map(fn () => Payment::factory()->paid()->create(['amount' => '50.00']));
+
+        // Half the workers refund from the cashier's drawer, the other half
+        // deactivate the cashier (as the admin).
+        $results = $this->runParallel(fn (int $i) => $i % 2 === 0
+            ? ['refund-from', $payments[intdiv($i, 2)]->id, (string) $cashier->id]
+            : ['deactivate-staff', $cashier->id, (string) $admin->id]);
+
+        $refunds = Refund::where('refunded_from_user_id', $cashier->id)->count();
+        $this->assertResults($results, ok: $refunds + 1, business: self::WORKERS - $refunds - 1);
+        $this->assertFalse($cashier->fresh()->is_active);
+        // No refund from the cashier's drawer was recorded after the deactivation.
+        $this->assertSame(0, Refund::where('refunded_from_user_id', $cashier->id)->where('created_at', '>', $cashier->fresh()->deactivated_at)->count());
+    }
+
+    public function test_parallel_closings_of_one_drawer_and_day_close_it_once(): void
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+        $admin = User::query()->orderBy('id')->first();
+        Payment::factory()->count(3)->paid()->create(['paid_by' => $admin->id, 'amount' => '10.00']);
+
+        $results = $this->runParallel(fn (int $i) => ['close-cash', $admin->id, "close-$i"]);
+
+        $this->assertResults($results, ok: 1, business: self::WORKERS - 1);
+        $this->assertSame(1, CashClosing::count());
+        $this->assertSame(3, CashClosingItem::count());
+        $this->assertSame('30.00', CashClosing::sole()->cash_paid);
+    }
+
+    public function test_closing_while_payments_are_recorded_counts_every_payment_exactly_once(): void
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+        $admin = User::query()->orderBy('id')->first();
+        $invoices = collect(range(1, self::WORKERS - 1))->map(fn () => Payment::factory()->create(['status' => 'unpaid', 'amount' => '10.00']));
+
+        // Worker 0 closes the admin's drawer while the others record payments
+        // (as that admin) for seven different invoices.
+        $results = $this->runParallel(fn (int $i) => $i === 0 ? ['close-cash', $admin->id, 'close'] : ['pay', $invoices[$i - 1]->id, "pay-$i"]);
+
+        $this->assertResults($results, ok: self::WORKERS, business: 0);
+        $this->assertSame(self::WORKERS - 1, Payment::where('status', 'paid')->where('paid_by', $admin->id)->count());
+
+        // Whatever the first closing missed is counted by the next one, once.
+        $this->travel(1)->days();
+        app(CashClosingService::class)->close($admin, $admin, FinancialReportService::today()->format('Y-m-d'), '0');
+
+        $this->assertSame(2, CashClosing::count());
+        $this->assertSame($invoices->pluck('id')->sort()->values()->all(), CashClosingItem::orderBy('payment_id')->pluck('payment_id')->all());
+        $this->assertSame('70.00', number_format((float) CashClosing::sum('cash_paid'), 2, '.', ''));
+    }
+
+    public function test_closing_while_refunds_are_recorded_counts_every_refund_exactly_once(): void
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+        $admin = User::query()->orderBy('id')->first();
+        $payments = collect(range(1, self::WORKERS - 1))->map(fn () => Payment::factory()->paid()->create(['amount' => '50.00']));
+
+        // Worker 0 closes the admin's drawer while the others refund 30.00
+        // of seven payments from that drawer.
+        $results = $this->runParallel(fn (int $i) => $i === 0 ? ['close-cash', $admin->id, 'close'] : ['refund', $payments[$i - 1]->id, "refund-$i"]);
+
+        $this->assertResults($results, ok: self::WORKERS, business: 0);
+        $this->assertSame(self::WORKERS - 1, Refund::count());
+
+        $this->travel(1)->days();
+        app(CashClosingService::class)->close($admin, $admin, FinancialReportService::today()->format('Y-m-d'), '0');
+
+        $this->assertSame(Refund::orderBy('id')->pluck('id')->all(), CashClosingItem::whereNotNull('refund_id')->orderBy('refund_id')->pluck('refund_id')->all());
+        $this->assertSame('210.00', number_format((float) CashClosing::sum('cash_refunded'), 2, '.', ''));
     }
 
     /**

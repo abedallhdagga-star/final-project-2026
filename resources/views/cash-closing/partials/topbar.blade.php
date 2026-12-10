@@ -1,0 +1,32 @@
+    <div class="topbar">
+        <h2>{{ $title }}</h2>
+        <div class="user-box">
+            <span>{{ auth()->user()->name }}</span>
+            <span class="badge">{{ auth()->user()->roleLabel() }}</span>
+            <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
+            @can('close-own-cash')
+                <a class="btn-plain topbar-link" href="{{ route('cash-closing.own') }}">إغلاق الصندوق</a>
+            @endcan
+            @can('view-cash-closings')
+                <a class="btn-plain topbar-link" href="{{ route('cash-closings.index') }}">إغلاقات الصندوق</a>
+            @endcan
+            @can('view-reports')
+                <a class="btn-plain topbar-link" href="{{ route('reports.index') }}">التقارير المالية</a>
+            @endcan
+            <form class="inline-form" method="POST" action="{{ route('logout') }}">
+                @csrf
+                <button class="btn-plain" type="submit">تسجيل الخروج</button>
+            </form>
+        </div>
+    </div>
+
+    @if(session('success'))
+        <div class="alert-success">{{ session('success') }}</div>
+    @endif
+    @if($errors->any())
+        <div class="alert-error">
+            @foreach($errors->all() as $error)
+                <div>{{ $error }}</div>
+            @endforeach
+        </div>
+    @endif

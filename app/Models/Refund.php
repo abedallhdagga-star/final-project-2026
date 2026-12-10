@@ -7,12 +7,19 @@ use Database\Factories\RefundFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use LogicException;
 
 /**
  * Money returned from a paid payment. A refund is its own permanent row:
  * the payment it belongs to is never changed, and a refund is never
  * edited or deleted once recorded (create one through RefundService).
+ *
+ * refunded_by is who recorded it; refunded_from_user_id is whose cash
+ * drawer the money left, and refund_method how it was given back. Refunds
+ * from before migration 000012 have NULL in both and are never filled in:
+ * the cash closing reads them as refunded_by's drawer and the payment's
+ * method (CashClosingService).
  */
 class Refund extends Model
 {
@@ -25,6 +32,8 @@ class Refund extends Model
         'reason',
         'refunded_by',
         'refunded_at',
+        'refunded_from_user_id',
+        'refund_method',
         'idempotency_key',
     ];
 
@@ -48,5 +57,17 @@ class Refund extends Model
     public function refundedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'refunded_by');
+    }
+
+    /** The staff member whose cash drawer the money left (NULL on old refunds). */
+    public function refundedFrom(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'refunded_from_user_id');
+    }
+
+    /** The daily cash closing that counted this refund, if any (read only). */
+    public function cashClosingItem(): HasOne
+    {
+        return $this->hasOne(CashClosingItem::class);
     }
 }

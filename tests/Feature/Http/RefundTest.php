@@ -45,8 +45,11 @@ class RefundTest extends TestCase
             ->create(['amount' => '100.00', 'paid_at' => '2026-12-01 09:00:00', 'notes' => 'رسوم اشتراك']);
     }
 
+    /** Posts the refund form; the drawer and method default to the admin's cash. */
     private function refund(array $data, ?User $user = null, ?Payment $payment = null): TestResponse
     {
+        $data += ['refunded_from_user_id' => $this->admin->id, 'refund_method' => 'cash'];
+
         return $this->actingAs($user ?? $this->admin)->from(route('dashboard'))
             ->post(route('payments.refunds.store', $payment ?? $this->payment), $data);
     }
@@ -128,7 +131,7 @@ class RefundTest extends TestCase
     {
         foreach (['0', '-1', '0.001'] as $amount) {
             try {
-                app(RefundService::class)->refund($this->payment, $this->admin, $amount, 'سبب');
+                app(RefundService::class)->refund($this->payment, $this->admin, $amount, 'سبب', $this->admin, 'cash');
                 $this->fail("Refund of {$amount} was accepted.");
             } catch (BusinessRuleException $e) {
                 $this->assertSame('يجب أن يكون مبلغ الاسترداد أكبر من صفر.', $e->getMessage());
