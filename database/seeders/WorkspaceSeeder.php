@@ -30,7 +30,7 @@ class WorkspaceSeeder extends Seeder
     ['duration_days' => 7], 
     [
         'name'            => 'باقة أسبوعية',
-        'price'           => 15.00,
+        'price'           => 30.00,
         'max_freeze_days' => 2,
         'is_active'       => true,
     ]
