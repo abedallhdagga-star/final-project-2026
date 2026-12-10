@@ -129,16 +129,17 @@ class AccessControlTest extends TestCase
 
     public function test_freeze_buttons_are_hidden_from_cashiers(): void
     {
-        Subscription::factory()->create(['status' => 'active']);
+        $subscription = Subscription::factory()->create(['status' => 'active']);
+        $freezeUrl = route('subscriptions.freeze', $subscription);
 
         $this->actingAs(User::factory()->cashier()->create())->get('/')
             ->assertOk()
             ->assertSee('طلب تجديد')
-            ->assertDontSee('subscriptions/1/freeze');
+            ->assertDontSee($freezeUrl, false);
 
         $this->actingAs(User::factory()->admin()->create())->get('/')
             ->assertOk()
-            ->assertSee('subscriptions/1/freeze');
+            ->assertSee($freezeUrl, false);
     }
 
     public function test_write_routes_require_a_csrf_token(): void
