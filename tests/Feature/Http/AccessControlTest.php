@@ -77,7 +77,7 @@ class AccessControlTest extends TestCase
     public static function cashierPermissions(): array
     {
         return [
-            'add member' => ['members.store', true],
+            'add member' => ['members.store', false],
             'create subscription' => ['subscriptions.store', true],
             'renew' => ['subscriptions.renew', true],
             'record payment' => ['payments.pay', true],
@@ -112,6 +112,19 @@ class AccessControlTest extends TestCase
             ->post($url, $data)
             ->assertRedirect(route('dashboard'))
             ->assertSessionHas('success');
+    }
+
+    public function test_add_member_form_is_hidden_from_cashiers(): void
+    {
+        $this->actingAs(User::factory()->cashier()->create())->get('/')
+            ->assertOk()
+            ->assertDontSee('إضافة مشترك جديد')
+            ->assertDontSee(route('members.store'), false)
+            ->assertSee('إنشاء اشتراك جديد');
+
+        $this->actingAs(User::factory()->admin()->create())->get('/')
+            ->assertOk()
+            ->assertSee('إضافة مشترك جديد');
     }
 
     public function test_freeze_buttons_are_hidden_from_cashiers(): void
@@ -151,7 +164,7 @@ class AccessControlTest extends TestCase
 
     public function test_write_routes_are_rate_limited(): void
     {
-        $user = User::factory()->cashier()->create();
+        $user = User::factory()->admin()->create();
 
         for ($i = 0; $i < 60; $i++) {
             $this->actingAs($user)->post(route('members.store'), []);

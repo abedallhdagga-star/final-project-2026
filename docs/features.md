@@ -34,7 +34,7 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
 | POST | `/logout` | `logout` | `Auth\LoginController@destroy` | staff | [Login](#0-staff-login-and-roles) |
 | GET | `/` | `dashboard` | `DashboardController@index` | admin, cashier | [Dashboard](#1-dashboard) |
 | GET | `/members` | `members.index` | `MemberController@index` (redirects to `/`) | admin, cashier | [Members](#2-member-management) |
-| POST | `/members` | `members.store` | `MemberController@store` | admin, cashier | [Members](#2-member-management) |
+| POST | `/members` | `members.store` | `MemberController@store` | admin only | [Members](#2-member-management) |
 | POST | `/subscriptions` | `subscriptions.store` | `SubscriptionController@store` | admin, cashier | [Create subscription](#4-create-a-subscription) |
 | POST | `/subscriptions/{subscription}/renew` | `subscriptions.renew` | `SubscriptionController@renew` | admin, cashier | [Renewal](#5-subscription-renewal) |
 | POST | `/subscriptions/{subscription}/freeze` | `subscriptions.freeze` | `SubscriptionController@freeze` | admin only | [Freeze](#6-freeze-and-unfreeze) |
@@ -52,13 +52,13 @@ All POST routes except login/logout use the `staff-writes` rate limiter (60 requ
 | Ability (Gate) | admin | cashier |
 | --- | --- | --- |
 | `view-dashboard` | yes | yes |
-| `create-member` | yes | yes |
+| `create-member` | yes | no |
 | `create-subscription` | yes | yes |
 | `renew-subscription` | yes | yes |
 | `record-payment` | yes | yes |
 | `freeze-subscription` (freeze and unfreeze) | yes | no |
 
-Freeze/unfreeze is admin-only because it moves a subscription's end date outside the normal pay/renew flow. The dashboard hides buttons and forms the user may not use (`@can`), and the routes enforce the same abilities (`can:` middleware), returning an Arabic 403 page.
+Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only because it moves a subscription's end date outside the normal pay/renew flow. The dashboard hides buttons and forms the user may not use (`@can`), and the routes enforce the same abilities (`can:` middleware), returning an Arabic 403 page.
 
 **Creating accounts.**
 - `php artisan staff:create <email> --role=admin|cashier [--name=...]` asks for the password twice (min 8 characters) and stores it hashed.
@@ -95,7 +95,7 @@ Freeze/unfreeze is admin-only because it moves a subscription's end date outside
 
 ## 2. Member management
 
-**Description.** Staff add a member with a name, phone and optional email. Members are listed on the dashboard with their total unpaid dues. There is no edit, delete or deactivate action yet.
+**Description.** Admins add a member with a name, phone and optional email. Members are listed on the dashboard with their total unpaid dues. There is no edit, delete or deactivate action yet.
 
 **Routes.** `POST /members` (`members.store`), `GET /members` (`members.index`, redirects to the dashboard)
 
