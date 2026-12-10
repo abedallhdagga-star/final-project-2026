@@ -1,0 +1,174 @@
+<?php
+
+namespace Tests\Feature\Http;
+
+use App\Models\Member;
+use App\Models\Payment;
+use App\Models\Plan;
+use App\Models\Subscription;
+use App\Models\User;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class AccessControlTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /**
+     * Every write route with a valid payload.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function writeRoutes(): array
+    {
+        return [
+            'add member' => ['members.store'],
+            'create subscription' => ['subscriptions.store'],
+            'renew' => ['subscriptions.renew'],
+            'freeze' => ['subscriptions.freeze'],
+            'unfreeze' => ['subscriptions.unfreeze'],
+            'record payment' => ['payments.pay'],
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: array<string, mixed>}
+     */
+    private function request(string $route): array
+    {
+        $member = Member::factory()->create();
+        $plan = Plan::factory()->create();
+        $active = Subscription::factory()->for($member)->for($plan)->create(['status' => 'active']);
+        $frozen = Subscription::factory()->for($member)->for($plan)->frozen()->create();
+        $unpaid = Payment::factory()->create(['status' => 'unpaid']);
+
+        return match ($route) {
+            'members.store' => [route($route), ['name' => 'جديد', 'phone' => '0590000001']],
+            'subscriptions.store' => [route($route), ['member_id' => Member::factory()->create()->id, 'plan_id' => $plan->id]],
+            'subscriptions.renew' => [route($route, $active), []],
+            'subscriptions.freeze' => [route($route, $active), []],
+            'subscriptions.unfreeze' => [route($route, $frozen), []],
+            'payments.pay' => [route($route, $unpaid), ['payment_method' => 'cash']],
+        };
+    }
+
+    #[DataProvider('writeRoutes')]
+    public function test_guests_cannot_use_any_write_route(string $route): void
+    {
+        [$url, $data] = $this->request($route);
+        $before = $this->snapshot();
+
+        $this->post($url, $data)->assertRedirect(route('login'));
+
+        $this->assertSame($before, $this->snapshot());
+    }
+
+    public function test_guests_cannot_view_the_dashboard(): void
+    {
+        $this->get('/')->assertRedirect(route('login'));
+        $this->get('/members')->assertRedirect(route('login'));
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: bool}>
+     */
+    public static function cashierPermissions(): array
+    {
+        return [
+            'add member' => ['members.store', true],
+            'create subscription' => ['subscriptions.store', true],
+            'renew' => ['subscriptions.renew', true],
+            'record payment' => ['payments.pay', true],
+            'freeze' => ['subscriptions.freeze', false],
+            'unfreeze' => ['subscriptions.unfreeze', false],
+        ];
+    }
+
+    #[DataProvider('cashierPermissions')]
+    public function test_cashier_permissions(string $route, bool $allowed): void
+    {
+        [$url, $data] = $this->request($route);
+        $before = $this->snapshot();
+
+        $response = $this->actingAs(User::factory()->cashier()->create())->post($url, $data);
+
+        if ($allowed) {
+            $response->assertRedirect(route('dashboard'))->assertSessionHas('success');
+            $this->assertNotSame($before, $this->snapshot());
+        } else {
+            $response->assertForbidden()->assertSee('ليست لديك صلاحية');
+            $this->assertSame($before, $this->snapshot());
+        }
+    }
+
+    #[DataProvider('writeRoutes')]
+    public function test_admin_can_use_every_write_route(string $route): void
+    {
+        [$url, $data] = $this->request($route);
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->post($url, $data)
+            ->assertRedirect(route('dashboard'))
+            ->assertSessionHas('success');
+    }
+
+    public function test_freeze_buttons_are_hidden_from_cashiers(): void
+    {
+        Subscription::factory()->create(['status' => 'active']);
+
+        $this->actingAs(User::factory()->cashier()->create())->get('/')
+            ->assertOk()
+            ->assertSee('طلب تجديد')
+            ->assertDontSee('subscriptions/1/freeze');
+
+        $this->actingAs(User::factory()->admin()->create())->get('/')
+            ->assertOk()
+            ->assertSee('subscriptions/1/freeze');
+    }
+
+    public function test_write_routes_require_a_csrf_token(): void
+    {
+        // Laravel skips the CSRF check while running tests; turn it back on.
+        $this->app->bind(PreventRequestForgery::class, fn ($app) => new class($app, $app['encrypter']) extends PreventRequestForgery
+        {
+            protected function runningUnitTests()
+            {
+                return false;
+            }
+        });
+
+        [$url, $data] = $this->request('payments.pay');
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->post($url, $data)
+            ->assertStatus(419)
+            ->assertSee('انتهت صلاحية الصفحة');
+
+        $this->assertSame(0, Payment::where('status', 'paid')->count());
+    }
+
+    public function test_write_routes_are_rate_limited(): void
+    {
+        $user = User::factory()->cashier()->create();
+
+        for ($i = 0; $i < 60; $i++) {
+            $this->actingAs($user)->post(route('members.store'), []);
+        }
+
+        $this->actingAs($user)->post(route('members.store'), [])->assertStatus(429);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function snapshot(): array
+    {
+        return [
+            'members' => Member::count(),
+            'subscriptions' => Subscription::orderBy('id')->get(['id', 'status', 'ends_at', 'frozen_at'])->toArray(),
+            'payments' => Payment::orderBy('id')->get(['id', 'status', 'paid_at'])->toArray(),
+        ];
+    }
+}

@@ -16,7 +16,7 @@ class MemberController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'name'  => ['required', 'string', 'max:255'],
+            'name' => ['required', 'string', 'max:255'],
             'phone' => ['required', 'string', 'max:30', 'unique:members,phone'],
             'email' => ['nullable', 'email', 'max:255', 'unique:members,email'],
         ]);
@@ -25,6 +25,6 @@ class MemberController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم إضافة المشترك بنجااح.');
+            ->with('success', 'تم إضافة المشترك بنجاح.');
     }
 }

@@ -48,11 +48,30 @@
         .text-danger { color: var(--danger); font-weight: bold; }
         .text-success { color: var(--success); font-weight: bold; }
         .inline-form { display: inline-block; margin-left: 4px; }
+        .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+        .topbar h2 { margin: 0; }
+        .user-box { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 14px; }
+        .badge { background: var(--primary-soft); color: var(--primary-hover); padding: 2px 10px; border-radius: 999px; font-size: 12px; }
+        .btn-plain { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); }
+        .btn-plain:hover { background: var(--surface-muted); }
+        .pagination { display: flex; align-items: center; gap: 10px; margin: -16px 0 28px; font-size: 14px; color: var(--text-muted); }
+        .pagination a, .pagination span.disabled { padding: 5px 12px; border-radius: 8px; border: 1px solid var(--border-strong); text-decoration: none; color: var(--text); background: var(--surface); }
+        .pagination span.disabled { color: var(--text-muted); opacity: .6; }
     </style>
 </head>
 <body>
 
-    <h2>ادارة اشتراكات</h2>
+    <div class="topbar">
+        <h2>ادارة اشتراكات</h2>
+        <div class="user-box">
+            <span>{{ auth()->user()->name }}</span>
+            <span class="badge">{{ auth()->user()->roleLabel() }}</span>
+            <form class="inline-form" method="POST" action="{{ route('logout') }}">
+                @csrf
+                <button class="btn-plain" type="submit">تسجيل الخروج</button>
+            </form>
+        </div>
+    </div>
 
     @if(session('success'))
         <div class="alert-success">{{ session('success') }}</div>
@@ -67,6 +86,7 @@
     @endif
 
     <div class="grid">
+        @can('create-member')
         <div class="card">
             <h3>إضافة مشترك جديد</h3>
             <form method="POST" action="{{ route('members.store') }}">
@@ -77,15 +97,18 @@
                 <button type="submit">اضافة</button>
             </form>
         </div>
+        @endcan
 
+        @can('create-subscription')
         <div class="card">
             <h3>إنشاء اشتراك جديد</h3>
             <form method="POST" action="{{ route('subscriptions.store') }}">
                 @csrf
+                <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                 <div>
                     <select name="member_id" required>
                         <option value="">اختر المشترك</option>
-                        @foreach($members as $member)
+                        @foreach($memberOptions as $member)
                             <option value="{{ $member->id }}" @selected(old('member_id') == $member->id)>
                                 {{ $member->name }} ({{ $member->phone }})
                             </option>
@@ -118,6 +141,7 @@
                 <button type="submit">إنشاء الاشتراك</button>
             </form>
         </div>
+        @endcan
     </div>
 
     <h3>المشتركون وحالة المستحقات</h3>
@@ -135,8 +159,8 @@
                     <td>{{ $member->name }}</td>
                     <td>{{ $member->phone }}</td>
                     <td>
-                        @if($member->hasUnpaidDues())
-                            <span class="text-danger">{{ $member->unpaidAmount() }} (يوجد مستحق يمنع التجديد)</span>
+                        @if((float) $member->unpaid_amount > 0)
+                            <span class="text-danger">{{ number_format((float) $member->unpaid_amount, 2) }} (يوجد مستحق يمنع التجديد)</span>
                         @else
                             <span class="text-success">لا توجد مستحقات</span>
                         @endif
@@ -147,6 +171,7 @@
             @endforelse
         </tbody>
     </table>
+    @include('partials.pagination', ['paginator' => $members])
 
     <h3>الاشتراكات</h3>
     <table>
@@ -171,11 +196,15 @@
                     <td>{{ $sub->status }}</td>
                     <td>{{ $sub->frozen_days_used }} / {{ $sub->plan->max_freeze_days }}</td>
                     <td>
+                        @can('renew-subscription')
                         <form class="inline-form" method="POST" action="{{ route('subscriptions.renew', $sub) }}">
                             @csrf
+                            <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                             <button type="submit">طلب تجديد</button>
                         </form>
+                        @endcan
 
+                        @can('freeze-subscription')
                         @if($sub->status === 'active')
                             <form class="inline-form" method="POST" action="{{ route('subscriptions.freeze', $sub) }}">
                                 @csrf
@@ -189,6 +218,7 @@
                                 <button class="btn-success" type="submit">فك التجميد</button>
                             </form>
                         @endif
+                        @endcan
                     </td>
                 </tr>
             @empty
@@ -196,6 +226,7 @@
             @endforelse
         </tbody>
     </table>
+    @include('partials.pagination', ['paginator' => $subscriptions])
 
     <h3>المدفوعات والمستحقات</h3>
     <table>
@@ -221,6 +252,7 @@
                     <td>{{ $payment->notes }}</td>
                     <td>
                         @if($payment->status === 'unpaid')
+                            @can('record-payment')
                             <form class="inline-form" method="POST" action="{{ route('payments.pay', $payment) }}">
                                 @csrf
                                 <select name="payment_method">
@@ -230,6 +262,9 @@
                                 </select>
                                 <button class="btn-success" type="submit">تأكيد الدفع والتجديد</button>
                             </form>
+                            @else
+                                غير مدفوع
+                            @endcan
                         @else
                             مدفوع ({{ $payment->paid_at?->toDateString() }})
                         @endif
@@ -240,6 +275,7 @@
             @endforelse
         </tbody>
     </table>
+    @include('partials.pagination', ['paginator' => $payments])
 
 </body>
 </html>

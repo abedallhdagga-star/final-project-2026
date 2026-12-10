@@ -2,12 +2,14 @@
 
 namespace Tests\Feature\Services;
 
+use App\Exceptions\BusinessRuleException;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Services\SubscriptionService;
 use Exception;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
@@ -263,5 +265,90 @@ class SubscriptionServiceTest extends TestCase
         $this->expectException(Exception::class);
 
         $this->service->unfreezeSubscription($subscription);
+    }
+
+    public function test_renewal_rechecks_the_current_status_instead_of_a_stale_model(): void
+    {
+        $subscription = Subscription::factory()->create(['status' => 'active']);
+        $stale = Subscription::find($subscription->id);
+
+        // Someone froze it after the page was loaded.
+        Subscription::whereKey($subscription->id)->update(['status' => 'frozen', 'frozen_at' => now()]);
+
+        try {
+            $this->service->requestRenewal($stale);
+            $this->fail('Renewal of a frozen subscription should be refused.');
+        } catch (BusinessRuleException $e) {
+            $this->assertSame('لا يمكن طلب تجديد لاشتراك مجمد أو ملغى.', $e->getMessage());
+        }
+
+        $this->assertSame(0, Payment::count());
+    }
+
+    public function test_second_renewal_is_blocked_by_the_first_unpaid_invoice(): void
+    {
+        $subscription = Subscription::factory()->create(['status' => 'active']);
+
+        $this->service->requestRenewal($subscription);
+
+        $this->expectException(BusinessRuleException::class);
+        $this->service->requestRenewal($subscription);
+    }
+
+    public function test_same_idempotency_key_cannot_create_two_subscriptions(): void
+    {
+        $member = Member::factory()->create();
+        $plan = Plan::factory()->create();
+
+        $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-1');
+
+        try {
+            $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-1');
+            $this->fail('Duplicate submit should be refused.');
+        } catch (BusinessRuleException $e) {
+            $this->assertSame('تمت معالجة هذا الطلب مسبقاً.', $e->getMessage());
+        }
+
+        $this->assertSame(1, Subscription::count());
+        $this->assertSame(1, Payment::count());
+
+        // A new form (new key) is a deliberate second subscription and is allowed.
+        $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-2');
+        $this->assertSame(2, Subscription::count());
+    }
+
+    public function test_failed_create_rolls_back_and_leaves_no_partial_rows(): void
+    {
+        $member = Member::factory()->create();
+        $plan = Plan::factory()->create();
+
+        try {
+            $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: null, idempotencyKey: 'form-x');
+        } catch (BusinessRuleException) {
+        }
+
+        $this->assertSame(0, Subscription::count());
+        $this->assertSame(0, Payment::count());
+
+        // The key was not used up by the failed attempt.
+        $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-x');
+        $this->assertSame(1, Subscription::count());
+    }
+
+    public function test_database_rejects_duplicate_idempotency_keys(): void
+    {
+        Payment::factory()->create(['idempotency_key' => 'same-key']);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        Payment::factory()->create(['idempotency_key' => 'same-key']);
+    }
+
+    public function test_business_rule_errors_use_the_dedicated_exception(): void
+    {
+        $member = Member::factory()->create();
+        Payment::factory()->for($member)->create(['status' => 'unpaid']);
+
+        $this->expectException(BusinessRuleException::class);
+        $this->service->createSubscription($member, Plan::factory()->create());
     }
 }

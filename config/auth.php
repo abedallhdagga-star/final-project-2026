@@ -114,4 +114,20 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Initial admin
+    |--------------------------------------------------------------------------
+    |
+    | Used once by Database\Seeders\StaffSeeder to create the first admin.
+    | Leave empty to skip; create accounts with "php artisan staff:create".
+    |
+    */
+
+    'initial_admin' => [
+        'name' => env('ADMIN_NAME'),
+        'email' => env('ADMIN_EMAIL'),
+        'password' => env('ADMIN_PASSWORD'),
+    ],
+
 ];

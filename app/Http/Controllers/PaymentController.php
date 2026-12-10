@@ -6,7 +6,6 @@ use App\Models\Payment;
 use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Throwable;
 
 class PaymentController extends Controller
 {
@@ -20,17 +19,15 @@ class PaymentController extends Controller
             'payment_method' => ['required', 'in:cash,card,transfer'],
         ]);
 
-        try {
-            $this->subscriptionService->recordPayment(
-                payment: $payment,
-                paymentMethod: $validated['payment_method']
-            );
+        // A second submit for the same invoice is refused by the service
+        // (row lock + "already paid" check), so this stays idempotent.
+        $this->subscriptionService->recordPayment(
+            payment: $payment,
+            paymentMethod: $validated['payment_method']
+        );
 
-            return redirect()
-                ->route('dashboard')
-                ->with('success', 'تم تسجيل الدفع وتحديث حالة الاشتراك تلقائياً.');
-        } catch (Throwable $e) {
-            return back()->withErrors(['error' => $e->getMessage()]);
-        }
+        return redirect()
+            ->route('dashboard')
+            ->with('success', 'تم تسجيل الدفع وتحديث حالة الاشتراك تلقائياً.');
     }
 }

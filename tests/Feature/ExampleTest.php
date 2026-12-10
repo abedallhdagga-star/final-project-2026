@@ -9,13 +9,13 @@ class ExampleTest extends TestCase
 {
     use RefreshDatabase;
 
-    /**
-     * A basic test example.
-     */
-    public function test_the_application_returns_a_successful_response(): void
+    public function test_guests_are_sent_to_the_login_page(): void
     {
-        $response = $this->get('/');
+        $this->get('/')->assertRedirect(route('login'));
 
-        $response->assertStatus(200);
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('dir="rtl"', false)
+            ->assertSee('تسجيل دخول الموظفين');
     }
 }
