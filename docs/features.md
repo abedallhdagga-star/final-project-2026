@@ -93,8 +93,11 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 - `tests/Feature/DashboardTest.php`
 
 **Notes.**
-- The unpaid total per member is computed in the members query (`withSum(... as unpaid_amount)`), and relations are eager-loaded with only the needed columns, so the number of queries does not grow with the number of rows (covered by a test).
-- The "create subscription" member list still loads every member, but only `id`, `name` and `phone`. A search box would be the next step for large member lists.
+- **Summary cards** (not paginated): member count, active subscriptions (with frozen and pending counts out of the total), unpaid invoices (count and amount) and paid payments (count and amount). They come from SQL aggregates: `COUNT(*)` grouped by subscription status, and `COUNT(*), SUM(amount)` grouped by payment status. The member count reuses the members paginator's count. `refunded` payments aren't counted in either amount. Both roles see the cards. Amounts are shown with 2 decimals; on SQLite, `SUM` of a decimal column is calculated in floating point and rounded to 2 decimals.
+- **Pagination** happens in the database (`LIMIT 15 OFFSET …` plus one `COUNT` per table). Links show Previous/Next, numbered pages around the current one, and the first and last page. Each link keeps the other tables' page numbers (`withQueryString`). There's no search or filter on the dashboard yet.
+- **No N+1 queries:** the unpaid total per member is computed in the members query (`withSum(... as unpaid_amount)`, which follows the same rule as `Member::unpaidAmount()`). Subscriptions eager-load `member:id,name` and `plan:id,name,max_freeze_days`, and payments eager-load `member:id,name`. `@can` checks in the rows don't run queries.
+- **Query count:** the dashboard runs 13 queries whatever the number of rows (measured with 10, 50 and 200 members, each with 1 subscription and 2 payments). Before #6 it loaded every row and ran 2 extra queries per member: 32, 112 and 412 queries for 10, 50 and 200 members. `DashboardTest::test_query_count_does_not_grow_with_the_number_of_rows` checks the count stays the same (and ≤ 15) when going from 3 to 43 members.
+- The "create subscription" member list still loads every member (only `id`, `name` and `phone`, in one query), and only for users who can see that form. A search box would be the next step for very large member lists.
 - Buttons are shown by permission and by status: "freeze" only for `active` subscriptions, "unfreeze" only for `frozen` ones, and the payment form only for `unpaid` payments.
 
 ## 2. Member management
@@ -270,7 +273,7 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Http/FinancialOperationsTest.php` | Create/renew/pay through the forms, double-submit protection, invalid method, business errors shown and not logged, Arabic 404 |
 | `tests/Feature/Http/ErrorDisclosureTest.php` | Unexpected errors on all 5 service-backed write routes, with `APP_DEBUG` on and off: only the safe Arabic message is shown, nothing leaks into the page or session, and the error is logged with operation, class, user and record ids but no password or token. A database error on GET shows the 500 page. Validation, business-rule, 403 and 404 responses still work and aren't logged. No controller contains `getMessage(`, `catch (Throwable` or `getTrace`. |
 | `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription |
-| `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals, pagination, query count independent of row count |
+| `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals (matching `Member::unpaidAmount()` / `hasUnpaidDues()`), database pagination for all 3 tables, numbered links that keep the other tables' pages, summary statistics (including decimals and an empty database), cashier view, query count independent of row count |
 | `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Guest redirect to the Arabic login page; stock unit example |
 
 Run with `php artisan test` (or `composer test`). The concurrency group is skipped unless `CONCURRENCY_TESTS=1` is set (see [Concurrency and database support](#concurrency-and-database-support)).

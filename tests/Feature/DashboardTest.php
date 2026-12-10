@@ -5,8 +5,11 @@ namespace Tests\Feature;
 use App\Http\Controllers\DashboardController;
 use App\Models\Member;
 use App\Models\Payment;
+use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -61,26 +64,154 @@ class DashboardTest extends TestCase
                 && $members->contains('id', $oldest->id));
     }
 
-    public function test_query_count_does_not_grow_with_the_number_of_members(): void
+    public function test_query_count_does_not_grow_with_the_number_of_rows(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->admin()->create();
+        $plan = Plan::factory()->create();
+
+        $seed = function (int $members) use ($plan): void {
+            Member::factory()->count($members)->create()->each(function (Member $member) use ($plan) {
+                $subscription = Subscription::factory()->for($member)->for($plan)->create(['status' => 'active']);
+                Payment::factory()->for($member)->for($subscription)->paid()->create();
+                Payment::factory()->for($member)->for($subscription)->create(['status' => 'unpaid']);
+            });
+        };
 
         $count = function () use ($user): int {
-            DB::flushQueryLog();
-            DB::enableQueryLog();
+            $queries = 0;
+            DB::listen(function () use (&$queries) {
+                $queries++;
+            });
             $this->actingAs($user)->get('/')->assertOk();
-            $queries = count(DB::getQueryLog());
-            DB::disableQueryLog();
 
             return $queries;
         };
 
-        Member::factory()->count(2)->has(Payment::factory()->count(2))->create();
+        $seed(3);
         $few = $count();
 
-        Member::factory()->count(12)->has(Payment::factory()->count(2))->create();
-        $many = $count();
+        // 40 more members, each with a subscription and 2 payments: every
+        // table now has several pages, and the query count must not change.
+        $seed(40);
+        $many = $this->withoutListeners($count);
 
-        $this->assertSame($few, $many);
+        $this->assertSame($few, $many, "Dashboard ran $few queries with 3 members and $many with 43.");
+        $this->assertLessThanOrEqual(15, $many);
+    }
+
+    public function test_subscriptions_and_payments_tables_are_paginated_in_the_database(): void
+    {
+        $plan = Plan::factory()->create();
+        $member = Member::factory()->create();
+        Subscription::factory()->count(DashboardController::PER_PAGE + 3)->for($member)->for($plan)->create();
+        Payment::factory()->count(DashboardController::PER_PAGE * 2 + 1)->for($member)->paid()->create();
+
+        $user = User::factory()->cashier()->create();
+
+        $this->actingAs($user)->get('/?subscriptions_page=2&payments_page=3')
+            ->assertOk()
+            ->assertViewHas('subscriptions', fn ($p) => $p->count() === 3 && $p->currentPage() === 2 && $p->total() === DashboardController::PER_PAGE + 3)
+            ->assertViewHas('payments', fn ($p) => $p->count() === 1 && $p->currentPage() === 3 && $p->lastPage() === 3);
+    }
+
+    public function test_page_links_are_numbered_and_keep_the_other_tables_pages(): void
+    {
+        Member::factory()->count(DashboardController::PER_PAGE * 3)->create();
+        Payment::factory()->count(DashboardController::PER_PAGE + 1)->paid()->create();
+
+        $response = $this->actingAs(User::factory()->admin()->create())
+            ->get('/?members_page=2&payments_page=2')
+            ->assertOk()
+            ->assertSee('<span class="current" aria-current="page">2</span>', false)
+            ->assertSee('السابق')
+            ->assertSee('التالي');
+
+        // The members "page 3" link keeps payments on page 2, and vice versa.
+        $html = $response->getContent();
+        $this->assertMatchesRegularExpression('/href="[^"]*members_page=3[^"]*payments_page=2|href="[^"]*payments_page=2[^"]*members_page=3/', html_entity_decode($html));
+        $this->assertMatchesRegularExpression('/href="[^"]*members_page=2[^"]*payments_page=1|href="[^"]*payments_page=1[^"]*members_page=2/', html_entity_decode($html));
+    }
+
+    public function test_statistics_are_correct(): void
+    {
+        $plan = Plan::factory()->create();
+        $members = Member::factory()->count(4)->create();
+        Subscription::factory()->count(3)->for($members[0])->for($plan)->create(['status' => 'active']);
+        Subscription::factory()->for($members[1])->for($plan)->frozen()->create();
+        Subscription::factory()->for($members[2])->for($plan)->pending()->create();
+        Payment::factory()->for($members[0])->paid()->create(['amount' => 45.50]);
+        Payment::factory()->for($members[1])->paid()->create(['amount' => 30.25]);
+        Payment::factory()->for($members[1])->create(['status' => 'unpaid', 'amount' => 15.10]);
+        Payment::factory()->for($members[2])->create(['status' => 'unpaid', 'amount' => 0.20]);
+        Payment::factory()->for($members[3])->create(['status' => 'refunded', 'amount' => 99]);
+
+        $this->actingAs(User::factory()->cashier()->create())->get('/')
+            ->assertOk()
+            ->assertViewHas('stats', [
+                'members' => 4,
+                'subscriptions' => 5,
+                'subscriptions_by_status' => ['active' => 3, 'frozen' => 1, 'pending' => 1],
+                'unpaid_count' => 2,
+                'unpaid_amount' => 15.30,
+                'paid_count' => 2,
+                'paid_amount' => 75.75,
+            ])
+            ->assertSee('15.30')
+            ->assertSee('75.75')
+            ->assertSee('عدد المشتركين');
+    }
+
+    public function test_statistics_are_zero_on_an_empty_database(): void
+    {
+        $this->actingAs(User::factory()->admin()->create())->get('/')
+            ->assertOk()
+            ->assertViewHas('stats', fn ($stats) => $stats['members'] === 0 && $stats['subscriptions'] === 0
+                && $stats['unpaid_amount'] === 0.0 && $stats['paid_amount'] === 0.0);
+    }
+
+    public function test_unpaid_amounts_match_the_member_model_rules(): void
+    {
+        $members = Member::factory()->count(5)->create();
+        foreach ($members as $i => $member) {
+            Payment::factory()->count($i)->for($member)->create(['status' => 'unpaid', 'amount' => 10.5]);
+            Payment::factory()->for($member)->paid()->create(['amount' => 99]);
+        }
+
+        $this->actingAs(User::factory()->admin()->create())->get('/')
+            ->assertOk()
+            ->assertViewHas('members', function ($page) {
+                foreach ($page as $member) {
+                    $fresh = Member::find($member->id);
+                    if ((float) $member->unpaid_amount !== $fresh->unpaidAmount()
+                        || ((float) $member->unpaid_amount > 0) !== $fresh->hasUnpaidDues()) {
+                        return false;
+                    }
+                }
+
+                return true;
+            });
+    }
+
+    public function test_cashier_sees_the_dashboard_without_the_add_member_form(): void
+    {
+        Member::factory()->create(['name' => 'مشترك موجود']);
+
+        $this->actingAs(User::factory()->cashier()->create())->get('/')
+            ->assertOk()
+            ->assertSee('dir="rtl"', false)
+            ->assertDontSee('إضافة مشترك جديد')
+            ->assertSee('إنشاء اشتراك جديد')
+            ->assertSee('مشترك موجود')
+            ->assertSee('عدد المشتركين');
+    }
+
+    /**
+     * Runs the callback with a fresh event dispatcher state for DB::listen.
+     */
+    private function withoutListeners(callable $callback): int
+    {
+        $this->app['events']->forget(QueryExecuted::class);
+
+        return $callback();
     }
 }
