@@ -5,7 +5,9 @@ namespace Tests\Concurrency;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
+use App\Models\Refund;
 use App\Models\Subscription;
+use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Group;
@@ -103,6 +105,48 @@ class ConcurrentSubscriptionTest extends TestCase
         $this->assertResults($results, ok: 1, business: self::WORKERS - 1);
         $this->assertSame(1, Subscription::count());
         $this->assertSame(1, Payment::where('status', 'paid')->count());
+    }
+
+    public function test_parallel_refunds_never_exceed_the_amount_paid(): void
+    {
+        User::factory()->admin()->create();
+        $payment = Payment::factory()->paid()->create(['amount' => 100]);
+
+        // 8 refunds of 30.00 at once: only 3 fit in 100.00.
+        $results = $this->runParallel(fn (int $i) => ['refund', $payment->id, "refund-$i"]);
+
+        $this->assertResults($results, ok: 3, business: self::WORKERS - 3);
+        $this->assertSame(3, Refund::where('payment_id', $payment->id)->count());
+        $this->assertEquals(90, (float) Refund::where('payment_id', $payment->id)->sum('amount'));
+        $this->assertSame(['paid', '100.00'], [$payment->fresh()->status, $payment->fresh()->amount]);
+    }
+
+    public function test_parallel_pay_and_cancel_of_one_invoice_lets_exactly_one_win(): void
+    {
+        User::factory()->admin()->create();
+        $subscription = Subscription::factory()->pending()->create();
+        $payment = Payment::factory()->for($subscription->member)->for($subscription)->create(['status' => 'unpaid']);
+
+        $results = $this->runParallel(fn (int $i) => [$i % 2 === 0 ? 'pay' : 'cancel-invoice', $payment->id, "x-$i"]);
+
+        $this->assertResults($results, ok: 1, business: self::WORKERS - 1);
+        $payment->refresh();
+        $subscription->refresh();
+        $this->assertContains($payment->status, ['paid', 'cancelled']);
+        // The subscription always matches the winner.
+        $this->assertSame($payment->status === 'paid' ? 'active' : 'cancelled', $subscription->status);
+        $this->assertSame($payment->status === 'paid', $payment->cancelled_at === null);
+    }
+
+    public function test_parallel_subscription_cancellations_cancel_once(): void
+    {
+        User::factory()->admin()->create();
+        $subscription = Subscription::factory()->create(['status' => 'active']);
+
+        $results = $this->runParallel(fn (int $i) => ['cancel-subscription', $subscription->id, "c-$i"]);
+
+        $this->assertResults($results, ok: 1, business: self::WORKERS - 1);
+        $this->assertSame('cancelled', $subscription->fresh()->status);
     }
 
     /**

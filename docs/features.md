@@ -51,6 +51,9 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
 | POST | `/subscriptions/{subscription}/freeze` | `subscriptions.freeze` | `SubscriptionController@freeze` | admin only | [Freeze](#6-freeze-and-unfreeze) |
 | POST | `/subscriptions/{subscription}/unfreeze` | `subscriptions.unfreeze` | `SubscriptionController@unfreeze` | admin only | [Freeze](#6-freeze-and-unfreeze) |
 | POST | `/payments/{payment}/pay` | `payments.pay` | `PaymentController@pay` | admin, cashier | [Payments](#7-record-a-payment) |
+| POST | `/payments/{payment}/cancel` | `payments.cancel` | `PaymentController@cancel` | admin, cashier | [Cancel an invoice](#7b-cancel-an-unpaid-invoice) |
+| POST | `/subscriptions/{subscription}/cancel` | `subscriptions.cancel` | `SubscriptionController@cancel` | admin only | [Cancel a subscription](#7c-cancel-a-subscription) |
+| POST | `/payments/{payment}/refunds` | `payments.refunds.store` | `RefundController@store` | admin only | [Refunds](#7d-refunds) |
 
 All write routes (POST, PUT, DELETE) except login/logout use the `staff-writes` rate limiter (60 requests per minute per user, defined in `AppServiceProvider`).
 
@@ -71,6 +74,9 @@ All write routes (POST, PUT, DELETE) except login/logout use the `staff-writes` 
 | `renew-subscription` | yes | yes |
 | `record-payment` | yes | yes |
 | `freeze-subscription` (freeze and unfreeze) | yes | no |
+| `cancel-invoice` (unpaid invoices only) | yes | yes |
+| `cancel-subscription` | yes | no |
+| `refund-payment` | yes | no |
 
 Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only because it moves a subscription's end date outside the normal pay/renew flow. The dashboard hides buttons and forms the user may not use (`@can`), and the routes enforce the same abilities (`can:` middleware), returning an Arabic 403 page.
 
@@ -105,8 +111,8 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 **Notes.**
 - **Summary cards** (not paginated): member count, active subscriptions (with frozen and pending counts out of the total), unpaid invoices (count and amount) and paid payments (count and amount). They come from SQL aggregates: `COUNT(*)` grouped by subscription status, and `COUNT(*), SUM(amount)` grouped by payment status. The member count reuses the members paginator's count. `refunded` payments aren't counted in either amount. Both roles see the cards. Amounts are shown with 2 decimals; on SQLite, `SUM` of a decimal column is calculated in floating point and rounded to 2 decimals.
 - **Pagination** happens in the database (`LIMIT 15 OFFSET …` plus one `COUNT` per table). Links show Previous/Next, numbered pages around the current one, and the first and last page. Each link keeps the other tables' page numbers (`withQueryString`). There's no search or filter on the dashboard yet.
-- **No N+1 queries:** the unpaid total per member is computed in the members query (`withSum(... as unpaid_amount)`, which follows the same rule as `Member::unpaidAmount()`). Subscriptions eager-load `member:id,name` and `plan:id,name,max_freeze_days`, and payments eager-load `member:id,name`. `@can` checks in the rows don't run queries.
-- **Query count:** the dashboard runs 13 queries whatever the number of rows (measured with 10, 50 and 200 members, each with 1 subscription and 2 payments). Before #6 it loaded every row and ran 2 extra queries per member: 32, 112 and 412 queries for 10, 50 and 200 members. `DashboardTest::test_query_count_does_not_grow_with_the_number_of_rows` checks the count stays the same (and ≤ 15) when going from 3 to 43 members.
+- **No N+1 queries:** the unpaid total per member is computed in the members query (`withSum(... as unpaid_amount)`, which follows the same rule as `Member::unpaidAmount()`). Subscriptions eager-load `member:id,name`, `plan:id,name,max_freeze_days` and `cancelledBy:id,name`, and payments eager-load `member:id,name`, `subscription:id,status`, `cancelledBy:id,name` and `refunds.refundedBy:id,name`. `@can` checks in the rows don't run queries.
+- **Query count:** the dashboard runs 18 queries whatever the number of rows (13 before cancellations and refunds added 5 eager loads) (measured with 10, 50 and 200 members, each with 1 subscription and 2 payments). Before #6 it loaded every row and ran 2 extra queries per member: 32, 112 and 412 queries for 10, 50 and 200 members. `DashboardTest::test_query_count_does_not_grow_with_the_number_of_rows` checks the count stays the same (and ≤ 18) when going from 3 to 43 members, each with refunds and a cancelled subscription and invoice.
 - The "create subscription" member list still loads every member (only `id`, `name` and `phone`, in one query), and only for users who can see that form. A search box would be the next step for very large member lists.
 - Buttons are shown by permission and by status: "freeze" only for `active` subscriptions, "unfreeze" only for `frozen` ones, and the payment form only for `unpaid` payments.
 
@@ -268,7 +274,8 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 - `pending` subscription: starts today, ends after the invoice's duration, becomes `active`.
 - `active` subscription with a future `ends_at`: extended from the current `ends_at`.
 - `active` with a past `ends_at`, or `expired`: restarts from today, becomes `active`.
-- `frozen` or `cancelled`: payment is recorded, subscription is unchanged.
+- `frozen`: payment is recorded, subscription is unchanged.
+- Only `unpaid` invoices can be paid: a `paid` one is refused with "هذه الدفعة مسددة بالفعل.", a `cancelled` one with "هذه الفاتورة ملغاة ولا يمكن تسديدها.". Cancelling a subscription cancels its unpaid invoices, so a cancelled subscription can't be paid for.
 
 **Route.** `POST /payments/{payment}/pay` (`payments.pay`)
 
@@ -281,15 +288,70 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 **Validation and rules.**
 - `payment_method` required, one of `cash | card | transfer`.
-- Runs in a transaction with `lockForUpdate()` on the payment and the subscription.
+- Runs in a transaction that locks the payment (`LocksPayments::lockPayment`, with the same SQLite no-op write as `lockMember`) and then the subscription.
 - Refused if the payment is already `paid`, so double-submits cannot pay twice.
 - The number of days granted is the invoice's own `duration_days`, never the plan's current duration. It is copied from the plan when the invoice is created (by `createSubscription` and `requestRenewal`, which read the plan inside their transaction with a shared lock), it is not a form field, and the `Payment` model refuses to change it once set. An invoice for a subscription without a duration is refused with the generic error message and nothing is written, rather than guessing a duration.
 
 **Invoices created before this column existed.** Migration `2026_12_10_000007_add_duration_days_to_payments_table.php` gives each existing *unpaid* invoice of a subscription its plan's current duration (owner's decision). Plans could not be edited before that release, so that is the duration the invoice was created with. Paid and refunded invoices, invoices with no subscription, subscriptions, plans and timestamps are not changed. Before changing anything the migration checks the evidence in the data: a pending subscription's dates were set from the plan's duration when its unpaid invoice was created, so if any of them no longer matches its plan's duration (a plan changed directly in the database), the migration stops before adding the column, names the invoice ids, and changes nothing. Their duration then has to be decided by hand. `down()` only drops the column.
 
-**Data.** `payments`: `member_id`, `subscription_id` (nullable; subscriptions are never deleted), `amount` decimal(10,2), `status` enum `unpaid | paid | refunded`, `payment_method` enum `cash | card | transfer` (nullable), `paid_at`, `notes`, `idempotency_key` (nullable, unique), `duration_days` (days the invoice grants when paid; fixed at creation, null for invoices with no subscription and for paid invoices older than the column). Indexed on `(member_id, status)`.
+**Data.** `payments`: `member_id`, `subscription_id` (nullable; subscriptions are never deleted), `amount` decimal(10,2), `status` enum `unpaid | paid | refunded | cancelled`, `payment_method` enum `cash | card | transfer` (nullable), `paid_at`, `notes`, `idempotency_key` (nullable, unique), `duration_days` (days the invoice grants when paid; fixed at creation, null for invoices with no subscription and for paid invoices older than the column), `cancelled_at`, `cancelled_by` (users, RESTRICT), `cancellation_reason`. Indexed on `(member_id, status)`.
 
-**Notes.** Payments are entered manually by staff (admin or cashier); there is no online payment gateway. Payment rows are the financial history, so status changes should go through `recordPayment`. The `refunded` status exists in the schema but nothing in the code sets it.
+**Notes.** Payments are entered manually by staff (admin or cashier); there is no online payment gateway. Payment rows are the financial history, so status changes should go through `recordPayment` or `CancellationService`. The `refunded` status exists in the schema but nothing in the code sets it: refunds are separate rows (see [Refunds](#7d-refunds)), and a refunded payment stays `paid`.
+
+## 7b. Cancel an unpaid invoice
+
+**Description.** Admins and cashiers can cancel an invoice that is still `unpaid`, for example a renewal the member changed their mind about. In the payments table, unpaid rows have an "إلغاء الفاتورة" form that asks for a reason and a confirmation. A cancelled invoice shows "ملغاة في <date and time> بواسطة <user>" and the reason.
+
+**Route.** `POST /payments/{payment}/cancel` (`payments.cancel`), ability `cancel-invoice`.
+
+**Files.** `app/Services/CancellationService.php` (`cancelInvoice`), `app/Http/Controllers/PaymentController.php` (`cancel`), `app/Http/Requests/CancellationReason.php`, migration `2026_12_10_000008_add_cancellation_to_payments_and_subscriptions.php`, `tests/Feature/Http/InvoiceCancellationTest.php`.
+
+**Rules.**
+- `reason` required, text, at most 500 characters (Arabic messages). Who cancelled is always the logged-in user and the time is the server's; other request fields are ignored.
+- Only `unpaid` invoices: a paid invoice is refused with "لا يمكن إلغاء فاتورة مدفوعة.", an already cancelled one with "هذه الفاتورة ملغاة بالفعل.".
+- Nothing is deleted. The invoice keeps its amount, notes and `duration_days`; only `status` becomes `cancelled` and `cancelled_at`, `cancelled_by`, `cancellation_reason` are filled.
+- A cancelled invoice is not an unpaid due (`hasUnpaidDues` and the dashboard totals count `unpaid` only), so the member can subscribe and renew again, and can be deleted if nothing else blocks it. It can't be paid afterwards.
+- If the invoice belongs to a `pending` subscription, that subscription can no longer start, so it is cancelled with it, with the same user, time and reason (owner's decision, also when a cashier cancels). An invoice of an active, frozen or expired subscription leaves the subscription as it is.
+- Runs in one transaction that locks the member (same `lockMember` as create/renew), then the invoice, then its subscription, and checks the status on the locked rows. Paying and cancelling the same invoice at the same moment can't both succeed: whichever gets the lock second sees the other's result (verified with parallel processes).
+
+## 7c. Cancel a subscription
+
+**Description.** Admins can cancel an `active`, `frozen` or `pending` subscription with a reason ("إلغاء الاشتراك" in the subscriptions table, with a confirmation). It takes effect at once. A cancelled subscription shows who cancelled it, when and why, and has no renew or cancel button.
+
+**Route.** `POST /subscriptions/{subscription}/cancel` (`subscriptions.cancel`), ability `cancel-subscription` (admin only; cashiers get 403 and don't see the form).
+
+**Files.** `app/Services/CancellationService.php` (`cancelSubscription`), `app/Http/Controllers/SubscriptionController.php` (`cancel`), `tests/Feature/Http/SubscriptionCancellationTest.php`.
+
+**Rules.**
+- `reason` required, at most 500 characters; who and when come from the logged-in user and the server.
+- The status becomes `cancelled` right away and `cancelled_at`, `cancelled_by`, `cancellation_reason` are filled. `starts_at`, `ends_at`, `frozen_at`, `frozen_days_used`, the plan and `created_at` are not changed: they stay the record of the period that was sold, and reports can use `cancelled_at` for when it actually stopped.
+- A cancelled subscription is not counted as active, can't be renewed ("لا يمكن طلب تجديد لاشتراك مجمد أو ملغى."), frozen or unfrozen, and the expiry command leaves it alone.
+- Every `unpaid` invoice of the subscription (the first invoice of a pending one, or an unpaid renewal) is cancelled with it, with the same user, time and reason (owner's decision). Paid payments are never changed and no refund is created; refunds are a separate admin action.
+- Refused for a subscription that is already cancelled ("هذا الاشتراك ملغى بالفعل.") or expired ("لا يمكن إلغاء اشتراك منتهٍ.").
+- One transaction: lock the member, then the subscription's unpaid invoices, then the subscription. A payment recorded at the same moment either finishes first (then it stays paid and is not cancelled) or waits and is refused.
+
+**Data.** `subscriptions`: `cancelled_at`, `cancelled_by` (users, RESTRICT), `cancellation_reason` (all nullable). The `cancelled` status already existed.
+
+## 7d. Refunds
+
+**Description.** Admins can refund all or part of a `paid` payment ("استرداد" in the payments table: amount, reason, confirmation). Each refund is its own permanent row in `refunds`; the payment itself is never changed and stays `paid`. The payments table shows the total refunded and each refund with its amount, time, user and reason.
+
+**Route.** `POST /payments/{payment}/refunds` (`payments.refunds.store`), ability `refund-payment` (admin only).
+
+**Files.** `app/Services/RefundService.php`, `app/Http/Controllers/RefundController.php`, `app/Models/Refund.php`, `database/factories/RefundFactory.php`, migration `2026_12_10_000009_create_refunds_table.php`, `tests/Feature/Http/RefundTest.php`.
+
+**Rules.**
+- `amount` required, number, more than 0, at most 2 decimals; `reason` required, at most 500 characters; Arabic messages. The admin enters the amount by hand. Who refunded is the logged-in user and the time is the server's.
+- Only `paid` payments ("لا يمكن استرداد دفعة غير مسددة." for unpaid or cancelled invoices).
+- Several partial refunds are allowed, but the total of a payment's refunds can never exceed its amount. A refund above what's left is refused and the message shows the remaining amount. Amounts are compared in whole cents.
+- A refund doesn't cancel the subscription or change the payment.
+- The form sends an `idempotency_key` (unique on `refunds`), so a double submit records one refund.
+- One transaction: lock the payment (with the SQLite no-op write), then sum its refunds and check the limit. 8 parallel refunds of 30.00 on a 100.00 payment record exactly 3 (tested on SQLite, PostgreSQL and MySQL).
+- Refunds are permanent: the model refuses update and delete, both foreign keys are RESTRICT, and a `prevent_delete_refunds` trigger (plus `prevent_truncate_refunds` on PostgreSQL) refuses `DELETE` from any SQL.
+
+**Data.** `refunds`: `payment_id` (payments, RESTRICT), `amount` decimal(10,2), `reason`, `refunded_by` (users, RESTRICT), `refunded_at`, `idempotency_key` (nullable, unique), timestamps. Indexed on `(payment_id, refunded_at)`.
+
+**Migrations.** `000008` adds the cancellation columns and the `cancelled` payment status, and `000009` creates `refunds`. Both only add: no existing row is changed. On SQLite, `000008` adds the columns with `ALTER TABLE ADD COLUMN` and rebuilds `payments` with SQLite's documented procedure to widen the status CHECK (keeping the original CREATE TABLE text, indexes, triggers and AUTOINCREMENT counter), like `000004`. Rolling them back is refused, and changes nothing, once any invoice or subscription has been cancelled or any refund recorded, because that would erase financial history (in the `testing` environment the throwaway databases are still rolled back).
 
 ## 7a. Automatic subscription expiry
 
@@ -352,7 +414,7 @@ What the tests showed (`tests/Concurrency/ConcurrentSubscriptionTest.php`, 8 par
 Limits:
 - SQLite's lock covers the whole database, not one member, so all writes queue behind each other. This is fine for a single front desk. For several busy branches, use PostgreSQL or MySQL.
 - The SQLite busy timeout is PDO's default (60 seconds). A request that waits longer than that fails with an error page, and nothing is saved.
-- These locks cover create and renew. `recordPayment`, `freezeSubscription` and `unfreezeSubscription` also use `lockForUpdate()` and re-check status, but they were not part of the parallel tests. On SQLite, two simultaneous submits of the same payment would most likely end with a `database is locked` error page for the second one, not a double payment, but this is untested.
+- `recordPayment`, invoice and subscription cancellation and refunds also lock first (payment or member row, with the SQLite no-op write) and re-check on the locked rows. The parallel tests also cover: 8 refunds of 30.00 at once on a 100.00 payment (exactly 3 recorded), paying and cancelling one invoice at once (exactly one wins and the subscription matches it), and 8 cancellations of one subscription (one succeeds). `freezeSubscription` and `unfreezeSubscription` use `lockForUpdate()` but were not part of the parallel tests.
 
 How to run: `CONCURRENCY_TESTS=1 DB_CONNECTION=pgsql DB_DATABASE=<test db> ... php artisan test --group=concurrency`. The tests rebuild the database they point at, so only point them at a throwaway test database. Without `CONCURRENCY_TESTS=1`, or with an in-memory database, they are skipped. CI's `databases` job runs the full suite plus these tests on SQLite (file), PostgreSQL 16 and MySQL 8.4.
 
@@ -361,9 +423,7 @@ How to run: `CONCURRENCY_TESTS=1 DB_CONNECTION=pgsql DB_DATABASE=<test db> ... p
 These are gaps found in the code, listed so nobody assumes they exist:
 
 - No staff management screen: accounts are created with `php artisan staff:create`, and there is no password reset or account deactivation yet.
-- No audit trail of which staff member recorded a payment.
-- No cancel action, even though `cancelled` is a valid status.
-- No refunds, even though `refunded` is a valid payment status.
+- No audit trail of which staff member recorded a payment (cancellations and refunds do record the user).
 - No search, filters or reports on the dashboard.
 - No English translation files; all strings are hard-coded Arabic.
 
@@ -377,7 +437,11 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Http/AccessControlTest.php` | Guests blocked from every route, cashier vs admin permissions on every write route (no data change when refused), hidden buttons, CSRF (419), rate limit (429) |
 | `tests/Feature/Http/FinancialOperationsTest.php` | Create/renew/pay through the forms, double-submit protection, invalid method, business errors shown and not logged, Arabic 404 |
 | `tests/Feature/Http/ErrorDisclosureTest.php` | Unexpected errors on all 5 service-backed write routes, with `APP_DEBUG` on and off: only the safe Arabic message is shown, nothing leaks into the page or session, and the error is logged with operation, class, user and record ids but no password or token. A database error on GET shows the 500 page. Validation, business-rule, 403 and 404 responses still work and aren't logged. No controller contains `getMessage(`, `catch (Throwable` or `getTrace`. |
-| `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription |
+| `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription; 8 parallel refunds never exceed the amount paid; parallel pay and cancel of one invoice → exactly one wins; 8 parallel subscription cancellations → 1 |
+| `tests/Feature/Http/InvoiceCancellationTest.php` | Admin and cashier cancel an unpaid invoice with reason, user and time recorded; only that row changes and nothing is deleted; a cancelled invoice no longer blocks create or renew and can't be paid; paid and already cancelled invoices refused; cancelling a pending subscription's invoice cancels the subscription (dates kept); reason validation; forged user/status/amount/duration fields ignored; guests and 404; forms and audit text on the dashboard |
+| `tests/Feature/Http/SubscriptionCancellationTest.php` | Admin cancels active, frozen and pending subscriptions at once with reason, user and time; dates and paid payments unchanged, no refund created; not counted active, can't be renewed, frozen or expired; unpaid first and renewal invoices cancelled with it (fixed duration kept); cancelled/expired refused; cashier and guest refused by direct request; forged fields ignored; nothing deleted; form for admins only; member can then be deleted with history kept |
+| `tests/Feature/Http/RefundTest.php` | Full and partial refunds, several partials up to the amount, anything above refused with the remaining amount; zero, negative, text, 3-decimal and huge amounts refused (form and service); reason required; unpaid and cancelled invoices refused; cashier and guest refused; payment and subscription unchanged; forged `refunded_by`/`payment_id`/status ignored; double submit recorded once; refunds can't be updated or deleted (model and trigger); a payment with refunds can't be deleted; form and refund list on the dashboard |
+| `tests/Feature/Database/CancellationMigrationTest.php` | Cancellation and refunds migrations on a database with history: rows identical, new columns added, status CHECK widened (still rejects other values), new foreign keys enforced, delete triggers kept and added for refunds; clean rollback restores the old schema and rows; rollback refused (nothing changed) once cancellations or refunds exist |
 | `tests/Feature/Http/MemberManagementTest.php`, `tests/Unit/MemberStatusTest.php` | Member edit/status/delete: each operation for admin, cashier and guest (allowed or 403/login with no data change), CSRF, buttons and confirmations by role, edit validation (empty, bad email, too long, arrays, unique phone/email except own), 404 for missing members, editing and deactivating change no subscription or payment, inactive members blocked from create/renew but can still pay and aren't offered in the form, soft delete only, deleted members hidden from lists and counts, delete refused with active/frozen/pending subscription or unpaid dues, members with only completed history deleted with all history kept, deleted member rejected everywhere, delete re-checks on the locked row, safe message on unexpected errors |
 | `tests/Feature/Database/FinancialRecordProtectionTest.php` | All financial foreign keys are RESTRICT; the database refuses to hard delete a member with subscriptions or payments, or a subscription with payments (rows unchanged, links kept); UI delete is a soft delete that changes only `deleted_at`/`updated_at` and keeps subscriptions, invoices and payments; a soft-deleted member with history still can't be hard deleted; `forceDelete()` on members and `delete()` on payments/subscriptions are blocked; the only DELETE route is `members.destroy`; no code calls `forceDelete(` or deletes financial rows |
 | `tests/Feature/Http/PlanManagementTest.php` | Plans: admin sees all plans with details and status, cashier sees only active ones and no controls; cashier and guest refused for add/edit/deactivate/delete (no data change), CSRF; valid add (usable at once), 16 invalid inputs refused on add and edit with Arabic messages; edit changes no subscription or payment and keeps status; 404 for missing plans; activate/deactivate; inactive plan not offered and refused by the server (also with a stale model); deactivating changes no subscription or payment; existing subscriptions on an inactive plan can still be paid, frozen, unfrozen, renewed and expire; delete refused for a plan with a subscription of each status, also by the model guard and the foreign key; unused plan deleted; delete re-checks on the locked row; safe message on unexpected errors; confirmations |

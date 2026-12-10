@@ -6,6 +6,7 @@ use App\Http\Controllers\DashboardController;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
+use App\Models\Refund;
 use App\Models\Subscription;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -69,11 +70,21 @@ class DashboardTest extends TestCase
         $user = User::factory()->admin()->create();
         $plan = Plan::factory()->create();
 
-        $seed = function (int $members) use ($plan): void {
-            Member::factory()->count($members)->create()->each(function (Member $member) use ($plan) {
+        $staff = User::factory()->cashier()->create();
+
+        $seed = function (int $members) use ($plan, $staff): void {
+            Member::factory()->count($members)->create()->each(function (Member $member) use ($plan, $staff) {
                 $subscription = Subscription::factory()->for($member)->for($plan)->create(['status' => 'active']);
-                Payment::factory()->for($member)->for($subscription)->paid()->create();
+                $paid = Payment::factory()->for($member)->for($subscription)->paid()->create();
                 Payment::factory()->for($member)->for($subscription)->create(['status' => 'unpaid']);
+                // Refunds and cancellations are eager loaded with their users.
+                Refund::factory()->count(2)->for($paid)->create(['refunded_by' => $staff->id, 'amount' => 1]);
+                $cancelled = Subscription::factory()->for($member)->for($plan)->create([
+                    'status' => 'cancelled', 'cancelled_at' => now(), 'cancelled_by' => $staff->id, 'cancellation_reason' => 'سبب',
+                ]);
+                Payment::factory()->for($member)->for($cancelled)->create([
+                    'status' => 'cancelled', 'cancelled_at' => now(), 'cancelled_by' => $staff->id, 'cancellation_reason' => 'سبب',
+                ]);
             });
         };
 
@@ -90,13 +101,13 @@ class DashboardTest extends TestCase
         $seed(3);
         $few = $count();
 
-        // 40 more members, each with a subscription and 2 payments: every
+        // 40 more members, each with subscriptions, payments and refunds: every
         // table now has several pages, and the query count must not change.
         $seed(40);
         $many = $this->withoutListeners($count);
 
         $this->assertSame($few, $many, "Dashboard ran $few queries with 3 members and $many with 43.");
-        $this->assertLessThanOrEqual(15, $many);
+        $this->assertLessThanOrEqual(18, $many, "Dashboard ran $many queries.");
     }
 
     public function test_subscriptions_and_payments_tables_are_paginated_in_the_database(): void

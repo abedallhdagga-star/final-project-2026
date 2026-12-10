@@ -5,6 +5,7 @@ namespace Tests\Feature\Http;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
+use App\Models\Refund;
 use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -30,6 +31,9 @@ class AccessControlTest extends TestCase
             'freeze' => ['subscriptions.freeze'],
             'unfreeze' => ['subscriptions.unfreeze'],
             'record payment' => ['payments.pay'],
+            'cancel invoice' => ['payments.cancel'],
+            'cancel subscription' => ['subscriptions.cancel'],
+            'refund' => ['payments.refunds.store'],
         ];
     }
 
@@ -51,6 +55,9 @@ class AccessControlTest extends TestCase
             'subscriptions.freeze' => [route($route, $active), []],
             'subscriptions.unfreeze' => [route($route, $frozen), []],
             'payments.pay' => [route($route, $unpaid), ['payment_method' => 'cash']],
+            'payments.cancel' => [route($route, $unpaid), ['reason' => 'سبب']],
+            'subscriptions.cancel' => [route($route, $active), ['reason' => 'سبب']],
+            'payments.refunds.store' => [route($route, Payment::factory()->paid()->create(['amount' => 50])), ['amount' => '10', 'reason' => 'سبب']],
         };
     }
 
@@ -83,6 +90,9 @@ class AccessControlTest extends TestCase
             'record payment' => ['payments.pay', true],
             'freeze' => ['subscriptions.freeze', false],
             'unfreeze' => ['subscriptions.unfreeze', false],
+            'cancel invoice' => ['payments.cancel', true],
+            'cancel subscription' => ['subscriptions.cancel', false],
+            'refund' => ['payments.refunds.store', false],
         ];
     }
 
@@ -153,14 +163,18 @@ class AccessControlTest extends TestCase
             }
         });
 
-        [$url, $data] = $this->request('payments.pay');
+        $admin = User::factory()->admin()->create();
+        foreach (array_column(self::writeRoutes(), 0) as $route) {
+            [$url, $data] = $this->request($route);
+            $before = $this->snapshot();
 
-        $this->actingAs(User::factory()->admin()->create())
-            ->post($url, $data)
-            ->assertStatus(419)
-            ->assertSee('انتهت صلاحية الصفحة');
+            $this->actingAs($admin)
+                ->post($url, $data)
+                ->assertStatus(419)
+                ->assertSee('انتهت صلاحية الصفحة');
 
-        $this->assertSame(0, Payment::where('status', 'paid')->count());
+            $this->assertSame($before, $this->snapshot(), $route);
+        }
     }
 
     public function test_write_routes_are_rate_limited(): void
@@ -183,6 +197,7 @@ class AccessControlTest extends TestCase
             'members' => Member::count(),
             'subscriptions' => Subscription::orderBy('id')->get(['id', 'status', 'ends_at', 'frozen_at'])->toArray(),
             'payments' => Payment::orderBy('id')->get(['id', 'status', 'paid_at'])->toArray(),
+            'refunds' => Refund::count(),
         ];
     }
 }

@@ -72,15 +72,19 @@ class FinancialRecordProtectionTest extends TestCase
 
     public function test_every_foreign_key_to_members_and_subscriptions_restricts_deletes(): void
     {
-        $rules = collect(['subscriptions', 'payments'])
+        $rules = collect(['subscriptions', 'payments', 'refunds'])
             ->flatMap(fn (string $table) => collect(Schema::getForeignKeys($table))
                 ->mapWithKeys(fn (array $fk) => [$table.'.'.implode(',', $fk['columns']) => strtolower($fk['on_delete'])]))
             ->sortKeys()
             ->all();
 
         $this->assertSame([
+            'payments.cancelled_by' => 'restrict',
             'payments.member_id' => 'restrict',
             'payments.subscription_id' => 'restrict',
+            'refunds.payment_id' => 'restrict',
+            'refunds.refunded_by' => 'restrict',
+            'subscriptions.cancelled_by' => 'restrict',
             'subscriptions.member_id' => 'restrict',
             'subscriptions.plan_id' => 'restrict',
         ], $rules);

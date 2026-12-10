@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\CancellationReason;
 use App\Models\Member;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Services\CancellationService;
 use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,7 +20,8 @@ use Illuminate\Validation\Rule;
 class SubscriptionController extends Controller
 {
     public function __construct(
-        private readonly SubscriptionService $subscriptionService
+        private readonly SubscriptionService $subscriptionService,
+        private readonly CancellationService $cancellationService,
     ) {}
 
     public function store(Request $request): RedirectResponse
@@ -76,5 +79,20 @@ class SubscriptionController extends Controller
         return redirect()
             ->route('dashboard')
             ->with('success', 'تم فك التجميد وتعويض أيام التجميد في تاريخ الانتهاء.');
+    }
+
+    /**
+     * Cancel a subscription (admin only), effective at once. Its unpaid
+     * invoices are cancelled with it; paid payments are not touched.
+     */
+    public function cancel(Request $request, Subscription $subscription): RedirectResponse
+    {
+        $validated = $request->validate(...CancellationReason::rules());
+
+        $this->cancellationService->cancelSubscription($subscription, $request->user(), $validated['reason']);
+
+        return redirect()
+            ->route('dashboard')
+            ->with('success', 'تم إلغاء الاشتراك. لم تتغير الدفعات المسددة ولم يُنشأ أي استرداد.');
     }
 }

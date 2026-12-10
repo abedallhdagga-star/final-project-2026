@@ -23,9 +23,10 @@ class PreventDeletesMigrationTest extends TestCase
     private function triggerCount(): int
     {
         return match (DB::getDriverName()) {
-            'sqlite' => DB::table('sqlite_master')->where('type', 'trigger')->where('name', 'like', 'prevent_%')->count(),
-            'pgsql' => count(DB::select("select 1 from pg_trigger where not tgisinternal and tgname like 'prevent\\_%'")),
-            default => count(DB::select("select 1 from information_schema.triggers where trigger_schema = database() and trigger_name like 'prevent\\_%'")),
+            // The refunds trigger belongs to a later migration.
+            'sqlite' => DB::table('sqlite_master')->where('type', 'trigger')->where('name', 'like', 'prevent_%')->where('name', 'not like', '%_refunds')->count(),
+            'pgsql' => count(DB::select("select 1 from pg_trigger where not tgisinternal and tgname like 'prevent\\_%' and tgname not like '%\\_refunds'")),
+            default => count(DB::select("select 1 from information_schema.triggers where trigger_schema = database() and trigger_name like 'prevent\\_%' and trigger_name not like '%\\_refunds'")),
         };
     }
 
@@ -57,6 +58,11 @@ class PreventDeletesMigrationTest extends TestCase
         $before = $this->rows();
         $this->assertSame($expected, $this->triggerCount());
 
+        // Roll back in migration order: the (empty) refunds table uses the
+        // PostgreSQL trigger function that this migration's down() drops.
+        $refunds = $this->migration('2026_12_10_000009_create_refunds_table.php');
+        $refunds->down();
+
         $triggers->down();
         $this->assertSame(0, $this->triggerCount());
         $this->assertSame($before, $this->rows());
@@ -64,6 +70,8 @@ class PreventDeletesMigrationTest extends TestCase
         $triggers->up();
         $this->assertSame($expected, $this->triggerCount());
         $this->assertSame($before, $this->rows());
+
+        $refunds->up();
     }
 
     public function test_rebuilding_tables_for_foreign_keys_keeps_the_triggers(): void
