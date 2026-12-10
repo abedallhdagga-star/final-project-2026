@@ -26,6 +26,7 @@ class PaymentController extends Controller
         // (row lock + "already paid" check), so this stays idempotent.
         $this->subscriptionService->recordPayment(
             payment: $payment,
+            by: $request->user(),
             paymentMethod: $validated['payment_method']
         );
 

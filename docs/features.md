@@ -27,7 +27,7 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
   - **Pages (GET) and JSON requests:** with `APP_DEBUG=false`, the user gets the generic Arabic page `resources/views/errors/500.blade.php`. With `APP_DEBUG=true`, Laravel's developer error page is shown, so production must use `APP_DEBUG=false`.
   - **Logging:** Laravel logs the full exception (message, file, line, stack trace) at `error` level, with this context: `operation` (route name), `exception_class`, `user_id` (plus Laravel's `userId`), `records` (route model ids, such as `subscription` or `payment`), `input` (only `member_id`, `plan_id`, `payment_method`, `pay_now`), `method` and `path`. Request bodies, passwords, session or CSRF tokens and idempotency keys are never added. One caveat: a database exception's own message includes its SQL and bound values, so it can contain data such as a phone number.
   - **Unchanged:** validation errors, business-rule messages (`BusinessRuleException`), login redirects and the Arabic 403, 404, 419, 429 and 503 pages work as before, and none of them is logged as an error.
-- State-changing operations run inside `DB::transaction` and lock the affected rows with `lockForUpdate()`. Lock order is member, then subscription (create/renew), or payment, then subscription (record payment). See [Concurrency and database support](#concurrency-and-database-support) for what this guarantees on each database.
+- State-changing operations run inside `DB::transaction` and lock the affected rows with `lockForUpdate()`. Lock order is member, then subscription (create/renew), or member, then payment, then subscription (record payment, the same order as cancelling an invoice; on MySQL changing a payment's status takes a shared lock on its member row through the foreign key's `(member_id, status)` index, so a different order could deadlock). See [Concurrency and database support](#concurrency-and-database-support) for what this guarantees on each database.
 
 ## Routes overview
 
@@ -56,6 +56,13 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
 | POST | `/payments/{payment}/refunds` | `payments.refunds.store` | `RefundController@store` | admin only | [Refunds](#7d-refunds) |
 | GET | `/reports` | `reports.index` | `ReportController@index` | admin only | [Financial reports](#9-financial-reports) |
 | GET | `/reports/export` | `reports.export` | `ReportController@export` (CSV) | admin only | [Financial reports](#9-financial-reports) |
+| GET | `/staff` | `staff.index` | `StaffController@index` | admin only | [Staff accounts](#10-staff-accounts-and-passwords) |
+| POST | `/staff` | `staff.store` | `StaffController@store` | admin only | [Staff accounts](#10-staff-accounts-and-passwords) |
+| PUT | `/staff/{user}` | `staff.update` | `StaffController@update` (name, role) | admin only | [Staff accounts](#10-staff-accounts-and-passwords) |
+| POST | `/staff/{user}/status` | `staff.status` | `StaffController@updateStatus` | admin only | [Staff accounts](#10-staff-accounts-and-passwords) |
+| POST | `/staff/{user}/password` | `staff.password` | `StaffController@resetPassword` | admin only | [Staff accounts](#10-staff-accounts-and-passwords) |
+| GET | `/account/password` | `account.password.edit` | `AccountPasswordController@edit` | admin, cashier | [Passwords](#10-staff-accounts-and-passwords) |
+| PUT | `/account/password` | `account.password.update` | `AccountPasswordController@update` | admin, cashier | [Passwords](#10-staff-accounts-and-passwords) |
 
 All write routes (POST, PUT, DELETE) except login/logout use the `staff-writes` rate limiter (60 requests per minute per user, defined in `AppServiceProvider`).
 
@@ -79,14 +86,20 @@ All write routes (POST, PUT, DELETE) except login/logout use the `staff-writes` 
 | `cancel-invoice` (unpaid invoices only) | yes | yes |
 | `cancel-subscription` | yes | no |
 | `refund-payment` | yes | no |
+| `view-reports`, `export-reports` | yes | no |
+| `manage-staff` (staff accounts) | yes | no |
+| `change-own-password` | yes | yes |
+
+Every ability also requires an active account: a deactivated account has none.
 
 Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only because it moves a subscription's end date outside the normal pay/renew flow. The dashboard hides buttons and forms the user may not use (`@can`), and the routes enforce the same abilities (`can:` middleware), returning an Arabic 403 page.
 
 **Creating accounts.**
-- `php artisan staff:create <email> --role=admin|cashier [--name=...]` asks for the password twice (min 8 characters) and stores it hashed.
+- Admins create accounts on the staff page (see [Staff accounts](#10-staff-accounts-and-passwords)).
+- `php artisan staff:create <email> --role=admin|cashier [--name=...]` asks for the password twice (min 10 characters) and stores it hashed. The person running it chooses their own password, so no change is forced at first sign-in.
 - `php artisan db:seed` runs `StaffSeeder`, which creates one admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` in `.env` if they are set (read through `config('auth.initial_admin')`). No default password is ever created.
 
-**Login rules.** Email and password, optional "remember me". Wrong email and wrong password give the same Arabic message. After 5 failed attempts for the same email and IP, login is locked for 60 seconds. The session ID is regenerated on login, and the session is invalidated on logout.
+**Login rules.** Email and password, optional "remember me". Wrong email and wrong password give the same Arabic message. A deactivated account is refused; only someone who typed its correct password sees "تم تعطيل هذا الحساب. تواصل مع المدير." After 5 failed attempts for the same email and IP, login is locked for 60 seconds. The session ID is regenerated on login, and the session is invalidated on logout. Every signed-in route runs `auth`, `auth.session` (Laravel's `AuthenticateSession`: the session ends when the account's password changes), `active` (signs out a deactivated account on its next request) and `password.changed` (see section 10).
 
 **Files.**
 - `routes/web.php`, `bootstrap/app.php` (guest/auth redirects, exception rendering)
@@ -114,7 +127,7 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 - **Summary cards** (not paginated): member count, active subscriptions (with frozen and pending counts out of the total), unpaid invoices (count and amount) and paid payments (count and amount, labelled "إجمالي الدفعات المسددة قبل الاستردادات": the same calculation as before, refunds are not subtracted). Admins also see "صافي الإيراد" = that paid total − the total of all refunds, computed in whole cents (it can be negative), with a link to the financial reports; cashiers don't see it, and the refunds query only runs for admins. They come from SQL aggregates: `COUNT(*)` grouped by subscription status, and `COUNT(*), SUM(amount)` grouped by payment status. The member count reuses the members paginator's count. `refunded` payments aren't counted in either amount. Both roles see the cards. Amounts are shown with 2 decimals; on SQLite, `SUM` of a decimal column is calculated in floating point and rounded to 2 decimals.
 - **Pagination** happens in the database (`LIMIT 15 OFFSET …` plus one `COUNT` per table). Links show Previous/Next, numbered pages around the current one, and the first and last page. Each link keeps the other tables' page numbers (`withQueryString`). There's no search or filter on the dashboard yet.
 - **No N+1 queries:** the unpaid total per member is computed in the members query (`withSum(... as unpaid_amount)`, which follows the same rule as `Member::unpaidAmount()`). Subscriptions eager-load `member:id,name`, `plan:id,name,max_freeze_days` and `cancelledBy:id,name`, and payments eager-load `member:id,name`, `subscription:id,status`, `cancelledBy:id,name` and `refunds.refundedBy:id,name`. `@can` checks in the rows don't run queries.
-- **Query count:** the dashboard runs 18 queries for cashiers and 19 for admins (the refunds total) whatever the number of rows (13 before cancellations and refunds added 5 eager loads) (measured with 10, 50 and 200 members, each with 1 subscription and 2 payments). Before #6 it loaded every row and ran 2 extra queries per member: 32, 112 and 412 queries for 10, 50 and 200 members. `DashboardTest::test_query_count_does_not_grow_with_the_number_of_rows` checks the count stays the same (and ≤ 19) when going from 3 to 43 members, each with refunds and a cancelled subscription and invoice.
+- **Query count:** the dashboard runs at most 21 queries for cashiers and 22 for admins (the refunds total) whatever the number of rows; the 3 eager loads of who created a subscription, issued an invoice and recorded its payment only run when the page shows records that have them (13 before cancellations and refunds added 5 eager loads) (measured with 10, 50 and 200 members, each with 1 subscription and 2 payments). Before #6 it loaded every row and ran 2 extra queries per member: 32, 112 and 412 queries for 10, 50 and 200 members. `DashboardTest::test_query_count_does_not_grow_with_the_number_of_rows` checks the count stays the same (and ≤ 22) when going from 3 to 43 members, each with refunds and a cancelled subscription and invoice.
 - The "create subscription" member list still loads every member (only `id`, `name` and `phone`, in one query), and only for users who can see that form. A search box would be the next step for very large member lists.
 - Buttons are shown by permission and by status: "freeze" only for `active` subscriptions, "unfreeze" only for `frozen` ones, and the payment form only for `unpaid` payments.
 
@@ -423,6 +436,59 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 **Limits.** The anomaly counts cover all records, not only the range. On MySQL, `TIMESTAMP` values are read in the connection's time zone; the app writes UTC strings and reads them back in the same session time zone, so keep the MySQL session time zone fixed (UTC recommended). The dashboard's net revenue card is all-time and keeps the old paid-total rule (every `paid` row), so it can differ from a report's net when anomalies exist.
 
+## 10. Staff accounts and passwords
+
+**Description.** Admins manage staff accounts on `/staff` (linked as "الموظفون" in the top bar, admins only): a list with name, email, role and status (and, for a deactivated account, when and by whom), a form to add an account, and per row: edit name and role, set a new password, deactivate or reactivate. Every staff member can change their own password on `/account/password` ("كلمة المرور" in the top bar). Accounts are never deleted: there is no delete route, the `User` model refuses `delete()`, and every foreign key to `users` is `ON DELETE RESTRICT`.
+
+**Files.** `app/Services/StaffService.php`, `app/Http/Controllers/StaffController.php`, `app/Http/Controllers/AccountPasswordController.php`, `app/Http/Middleware/EnsureAccountIsActive.php`, `app/Http/Middleware/EnsurePasswordIsChanged.php`, `resources/views/staff.blade.php`, `resources/views/account/password.blade.php`, `bootstrap/app.php` (middleware aliases), migration `2026_12_10_000011_add_staff_accounts_and_operation_actors.php`, tests in `tests/Feature/Staff/` and `tests/Feature/Database/StaffAccountsMigrationTest.php`.
+
+**Permissions.** Every `/staff` route needs `manage-staff` (admin). Cashiers get 403 and guests are sent to login, and nothing changes. Who acts is always the signed-in admin; `role`, `is_active`, `must_change_password` and `deactivated_*` are not mass assignable, and request fields with those names are ignored. Email is set at creation and can't be edited from the page.
+
+**Deactivating an account.**
+- Sets `is_active = false`, `deactivated_at` (now) and `deactivated_by` (the admin).
+- Signs the account out everywhere at once: its rows in the `sessions` table are deleted and its `remember_token` is replaced, so remember-me cookies stop working.
+- A deactivated account can't sign in, and every signed-in route checks `is_active` on each request (the user is read from the database on every request), so a session or cookie that survived (another session driver, or a change made outside the app) is signed out on its next request. Every Gate ability also requires an active account.
+- Reactivating sets `is_active = true` again. Old sessions are not restored; the staff member signs in again. `deactivated_at`/`deactivated_by` keep the last deactivation for the record.
+
+**Protecting admins (in `StaffService`, inside a transaction).**
+- An admin can't deactivate themselves or change their own role to cashier.
+- The last active admin can't be deactivated or demoted.
+- Before checking, the service locks, in id order, the acting admin, the target and every active admin (`SELECT ... FOR UPDATE` on PostgreSQL/MySQL; on SQLite a no-op `UPDATE` first takes the database write lock, like `lockMember`). It then re-checks on those locked rows that the actor is still an active admin. So when two admins deactivate or demote each other at the same moment, the second request waits, sees that its own admin has just lost the right, and is refused ("لم تعد تملك صلاحية إدارة الموظفين."). There is therefore always at least one active admin. The parallel tests check this on SQLite, PostgreSQL and MySQL, and fail on PostgreSQL if the row lock is removed.
+
+**Passwords.**
+- Minimum 10 characters, confirmed, and different from the current one, for a staff member's own change, for an admin-set password and for `staff:create`.
+- Own change: requires the current password. Afterwards every session of the account is ended (sessions table rows deleted, `remember_token` replaced, and `auth.session` ends sessions kept elsewhere because the password hash changed). The current device is signed in again with a new session id.
+- Admin sets a new password (no old password needed, nothing shown or stored in plain text): the account is signed out everywhere and `must_change_password` is set. A new account created by an admin also has `must_change_password` set.
+- While `must_change_password` is set, every page except the password page and logout redirects to `/account/password`. Changing the password clears it.
+- No password recovery by email in this phase (owner's decision).
+
+## 11. Who performed each financial operation
+
+**Columns** (migration `000011`, all nullable, foreign keys to `users` with `ON DELETE RESTRICT`):
+- `subscriptions.created_by`: who created the subscription.
+- `payments.created_by`: who issued the invoice (a new subscription's invoice, or a renewal invoice).
+- `payments.paid_by`: who recorded the payment (at creation with "pay now", or later through "record payment").
+
+Cancellations and refunds already record `cancelled_by` and `refunded_by` (phase 4).
+
+**How they are set.** `SubscriptionService::createSubscription`, `requestRenewal` and `recordPayment` take the acting `User` as a required argument, and the controllers pass `$request->user()`, the account of the authenticated session. Nothing in the request is used: the columns are not mass assignable, and request fields such as `created_by` or `paid_by` are ignored. They are written in the same transaction as the operation. A renewal does not create a new subscription: it adds an invoice (with `created_by`) to the same subscription, and paying it extends that subscription; so the renewal's actors are the renewal invoice's `created_by` and `paid_by`, and the subscription's `created_by` stays the original creator. These are the only places that create subscriptions or invoices or mark invoices paid.
+
+**Permanent.** Once set, `Subscription` and `Payment` refuse to change these columns (model guard). The ids stay on the records if the account is deactivated later, and the dashboard keeps showing the name.
+
+**Old records.** Rows created before this release keep `NULL` (who did them was never recorded, and it isn't guessed). Paying an old unpaid invoice records `paid_by` only.
+
+**Dashboard.** The subscriptions table shows "أنشأه" and the payments table "أصدرها" and "سجّل السداد", when known.
+
+**Migration `000011`.** Additive: adds `is_active` (default true), `must_change_password` (default false), `deactivated_at` and `deactivated_by` to `users`, `created_by` to `subscriptions`, and `created_by` and `paid_by` to `payments`. Every existing account stays active with no forced change, existing rows keep `NULL` actors, and no existing column, CHECK constraint, foreign key, index, trigger or row value changes. On SQLite the columns are added with `ALTER TABLE ADD COLUMN ... REFERENCES` (no table rebuild). `down()` removes exactly those columns (on SQLite by rebuilding the three tables from their own CREATE text, like `000008`), and refuses, changing nothing, once any account was deactivated or must change its password, or any operation has a recorded actor (except in the `testing` environment).
+
+## Production settings
+
+These are deployment settings in the server's `.env`. They are not forced on local development (which usually runs over plain HTTP), and the app's code doesn't change them.
+
+- `SESSION_SECURE_COOKIE=true` when the site is served over HTTPS (it should be): the session and remember-me cookies are then never sent over plain HTTP. Leave it unset locally over `http://`, or the browser won't send the cookie and sign-in won't work.
+- `SESSION_ENCRYPT`: sessions are stored in the database (`SESSION_DRIVER=database`). They hold the user id, the CSRF token, a password hash fingerprint and flash messages, not passwords. `SESSION_ENCRYPT=true` is recommended in production, so a database dump or backup doesn't expose session contents; it costs a little CPU per request. Changing it signs everyone out once.
+- Also: `APP_ENV=production`, `APP_DEBUG=false`, a strong `APP_KEY` (never shared; changing it signs everyone out), HTTPS, `SESSION_HTTP_ONLY` left at its default (true), `SESSION_SAME_SITE=lax` (default) or `strict`.
+
 ---
 
 ## Permanent records
@@ -455,8 +521,8 @@ How to run: `CONCURRENCY_TESTS=1 DB_CONNECTION=pgsql DB_DATABASE=<test db> ... p
 
 These are gaps found in the code, listed so nobody assumes they exist:
 
-- No staff management screen: accounts are created with `php artisan staff:create`, and there is no password reset or account deactivation yet.
-- No audit trail of which staff member recorded a payment (cancellations and refunds do record the user).
+- No password recovery by email (owner's decision for now): an admin sets a new password, which must be changed at the next sign-in.
+- No sign-in log (who signed in, when, from where).
 - No search or filters on the dashboard (financial reports are on their own page, see section 9).
 - No English translation files; all strings are hard-coded Arabic.
 
@@ -470,7 +536,7 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Http/AccessControlTest.php` | Guests blocked from every route, cashier vs admin permissions on every write route (no data change when refused), hidden buttons, CSRF (419), rate limit (429) |
 | `tests/Feature/Http/FinancialOperationsTest.php` | Create/renew/pay through the forms, double-submit protection, invalid method, business errors shown and not logged, Arabic 404 |
 | `tests/Feature/Http/ErrorDisclosureTest.php` | Unexpected errors on all 5 service-backed write routes, with `APP_DEBUG` on and off: only the safe Arabic message is shown, nothing leaks into the page or session, and the error is logged with operation, class, user and record ids but no password or token. A database error on GET shows the 500 page. Validation, business-rule, 403 and 404 responses still work and aren't logged. No controller contains `getMessage(`, `catch (Throwable` or `getTrace`. |
-| `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription; 8 parallel refunds never exceed the amount paid; parallel pay and cancel of one invoice → exactly one wins; 8 parallel subscription cancellations → 1 |
+| `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription; 8 parallel refunds never exceed the amount paid; parallel pay and cancel of one invoice → exactly one wins; 8 parallel subscription cancellations → 1; two admins deactivating each other at once → exactly one succeeds, one active admin left; three admins demoting each other at once → one admin left |
 | `tests/Feature/Http/InvoiceCancellationTest.php` | Admin and cashier cancel an unpaid invoice with reason, user and time recorded; only that row changes and nothing is deleted; a cancelled invoice no longer blocks create or renew and can't be paid; paid and already cancelled invoices refused; cancelling a pending subscription's invoice cancels the subscription (dates kept); reason validation; forged user/status/amount/duration fields ignored; guests and 404; forms and audit text on the dashboard |
 | `tests/Feature/Http/SubscriptionCancellationTest.php` | Admin cancels active, frozen and pending subscriptions at once with reason, user and time; dates and paid payments unchanged, no refund created; not counted active, can't be renewed, frozen or expired; unpaid first and renewal invoices cancelled with it (fixed duration kept); cancelled/expired refused; cashier and guest refused by direct request; forged fields ignored; nothing deleted; form for admins only; member can then be deleted with history kept |
 | `tests/Feature/Http/RefundTest.php` | Full and partial refunds, several partials up to the amount, anything above refused with the remaining amount; zero, negative, text, 3-decimal and huge amounts refused (form and service); reason required; unpaid and cancelled invoices refused; cashier and guest refused; payment and subscription unchanged; forged `refunded_by`/`payment_id`/status ignored; double submit recorded once; refunds can't be updated or deleted (model and trigger); a payment with refunds can't be deleted; form and refund list on the dashboard |
@@ -488,6 +554,12 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Reports/FinancialReportServiceTest.php` | Report figures: Egypt DST days (24 April 2026 = 23 h, 29 October 2026 = 25 h) for payments, refunds and cancellations, a whole-year check against per-row conversion, local month/year edges, half-open ranges, empty periods, exact cents (30 × 0.10, 99,999,999.99), refunds in their own period and negative net, several refunds counted once, attribution to the original plan and method, plan rename, cancelled invoices apart, the two unpaid figures, anomalies excluded and unchanged, fixed query count (9) |
 | `tests/Feature/Reports/ReportPageTest.php` | Guests to login, cashiers 403 on page and CSV, read-only routes (405), Arabic RTL page without member data, anomaly warning, default ranges, Arabic validation errors (end before start, 1-year and 10-year limits, bad dates and type), longest allowed ranges, CSV file content (BOM, header, rows, numbers, negative net) and formula-injection protection |
 | `tests/Feature/Reports/ReportIndexesMigrationTest.php` | The three report indexes exist, and down/up only drop and add them (tables, triggers and rows unchanged) |
+| `tests/Feature/Staff/StaffManagementTest.php` | Staff list, create (forced password change), edit name and role, validation, cashier 403 and guest redirect on every staff route with no change, links shown by role, no delete route and model refuses delete, protected fields not mass assignable |
+| `tests/Feature/Staff/AccountDeactivationTest.php` | Deactivated account can't sign in, deactivation deletes the account's sessions and replaces its remember-me token (open sessions and remember-me cookies signed out), a surviving session is signed out on its next request, no abilities when inactive, reactivation allows signing in without restoring old sessions |
+| `tests/Feature/Staff/AdminProtectionTest.php` | No self-deactivation or self-demotion, the last active admin can't be deactivated or demoted, the actor is re-checked on the locked row, invalid roles refused |
+| `tests/Feature/Staff/PasswordTest.php` | Own password change, wrong current password, minimum 10 characters and confirmation, must differ, other sessions and remember-me ended, admin-set password forces a change at next sign-in (every other page redirects), new accounts too, no plain password stored |
+| `tests/Feature/Staff/OperationActorsTest.php` | `created_by` on subscription and invoice, `paid_by` at creation and on payment, renewal invoice actors, forged ids in the request ignored, old records stay NULL, names kept after deactivation, actors can't be changed, the database refuses deleting a user named on a record |
+| `tests/Feature/Database/StaffAccountsMigrationTest.php` | Migration 000011 on existing data: rows unchanged, accounts active, constraints and triggers kept, new keys enforced, rollback restores the old schema, rollback refused once data was recorded |
 | `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Guest redirect to the Arabic login page; stock unit example |
 
 Run with `php artisan test` (or `composer test`). The concurrency group is skipped unless `CONCURRENCY_TESTS=1` is set (see [Concurrency and database support](#concurrency-and-database-support)).

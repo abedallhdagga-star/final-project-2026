@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use LogicException;
 
 class Subscription extends Model
 {
@@ -33,6 +34,22 @@ class Subscription extends Model
         'frozen_at' => 'date',
         'cancelled_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // Who created a subscription is permanent once recorded.
+        static::updating(function (Subscription $subscription) {
+            if ($subscription->isDirty('created_by') && $subscription->getOriginal('created_by') !== null) {
+                throw new LogicException('Subscription created_by is recorded once and cannot be changed.');
+            }
+        });
+    }
+
+    /** The staff member who created the subscription (NULL before this was recorded). */
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
 
     public function member(): BelongsTo
     {

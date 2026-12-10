@@ -55,7 +55,7 @@ class RestrictDeletesMigrationTest extends TestCase
                 ->mapWithKeys(fn (array $fk) => [$table.'.'.implode(',', $fk['columns']) => strtolower($fk['on_delete'])]))
             // Only the keys this migration changes (later migrations add
             // cancelled_by keys to users, which are always RESTRICT).
-            ->reject(fn (string $rule, string $key) => str_ends_with($key, '.cancelled_by'))
+            ->reject(fn (string $rule, string $key) => preg_match('/\.(cancelled_by|created_by|paid_by)$/', $key) === 1)
             ->sortKeys()
             ->all();
     }

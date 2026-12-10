@@ -32,6 +32,14 @@ class UserFactory extends Factory
         ];
     }
 
+    public function inactive(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'is_active' => false,
+            'deactivated_at' => now(),
+        ]);
+    }
+
     public function admin(): static
     {
         return $this->state(fn (array $attributes) => [

@@ -329,7 +329,7 @@ class MemberManagementTest extends TestCase
     {
         $member = Member::factory()->create();
         $plan = Plan::factory()->create(['duration_days' => 30]);
-        $subscription = app(SubscriptionService::class)->createSubscription($member, $plan);
+        $subscription = app(SubscriptionService::class)->createSubscription($member, $plan, User::factory()->cashier()->create());
         $member->update(['status' => 'inactive']);
         $invoice = $subscription->payments()->sole();
 
@@ -468,7 +468,7 @@ class MemberManagementTest extends TestCase
             ->assertSessionHasErrors(['error' => 'هذا المشترك محذوف.']);
 
         $this->expectException(BusinessRuleException::class);
-        app(SubscriptionService::class)->createSubscription($member, $plan);
+        app(SubscriptionService::class)->createSubscription($member, $plan, User::factory()->cashier()->create());
     }
 
     public function test_delete_rechecks_on_the_locked_row_not_the_stale_model(): void
@@ -477,7 +477,7 @@ class MemberManagementTest extends TestCase
         $stale = Member::find($member->id);
 
         // An unpaid subscription is created after the page was loaded.
-        app(SubscriptionService::class)->createSubscription($member, Plan::factory()->create());
+        app(SubscriptionService::class)->createSubscription($member, Plan::factory()->create(), User::factory()->cashier()->create());
 
         try {
             app(MemberService::class)->deleteMember($stale);

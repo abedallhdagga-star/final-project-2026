@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -39,12 +40,23 @@ class LoginController extends Controller
             ]);
         }
 
-        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
+        // Only active accounts can sign in. The password is checked first,
+        // so the "deactivated" message is only shown to someone who knows it.
+        $inactive = false;
+        $signedIn = Auth::attemptWhen($credentials, function (User $user) use (&$inactive) {
+            $inactive = ! $user->isActive();
+
+            return ! $inactive;
+        }, $request->boolean('remember'));
+
+        if (! $signedIn) {
             RateLimiter::hit($throttleKey, self::DECAY_SECONDS);
 
             // Same message whether the email exists or not.
             throw ValidationException::withMessages([
-                'email' => 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+                'email' => $inactive
+                    ? 'تم تعطيل هذا الحساب. تواصل مع المدير.'
+                    : 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
             ]);
         }
 

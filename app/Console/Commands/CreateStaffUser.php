@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Services\StaffService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Validator;
 
@@ -13,7 +14,7 @@ class CreateStaffUser extends Command
                             {--name= : Display name (defaults to the email)}
                             {--role=cashier : admin or cashier}';
 
-    protected $description = 'Create a staff account (admin or cashier). The password is asked interactively.';
+    protected $description = 'Create a staff account (admin or cashier). The password is asked interactively; the account owner sets it, so no change is forced at first sign-in.';
 
     public function handle(): int
     {
@@ -21,7 +22,7 @@ class CreateStaffUser extends Command
         $role = (string) $this->option('role');
         $name = (string) ($this->option('name') ?: $email);
 
-        $password = (string) $this->secret('Password (min 8 characters)');
+        $password = (string) $this->secret('Password (min '.StaffService::MIN_PASSWORD_LENGTH.' characters)');
         $confirmation = (string) $this->secret('Confirm password');
 
         $validator = Validator::make(
@@ -30,7 +31,7 @@ class CreateStaffUser extends Command
                 'email' => ['required', 'email', 'max:255', 'unique:users,email'],
                 'name' => ['required', 'string', 'max:255'],
                 'role' => ['required', 'in:'.implode(',', User::ROLES)],
-                'password' => ['required', 'string', 'min:8', 'confirmed'],
+                'password' => ['required', 'string', 'min:'.StaffService::MIN_PASSWORD_LENGTH, 'confirmed'],
             ]
         );
 

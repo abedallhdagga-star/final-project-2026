@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountPasswordController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MemberController;
@@ -7,6 +8,7 @@ use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PlanController;
 use App\Http\Controllers\RefundController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\StaffController;
 use App\Http\Controllers\SubscriptionController;
 use Illuminate\Support\Facades\Route;
 
@@ -15,8 +17,21 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [LoginController::class, 'store'])->name('login.store');
 });
 
-Route::middleware('auth')->group(function () {
+// auth.session: a session ends when the account's password changes.
+// active: a deactivated account is signed out on its next request.
+// password.changed: after an admin sets a password, the staff member must
+// choose their own before doing anything else.
+Route::middleware(['auth', 'auth.session', 'active', 'password.changed'])->group(function () {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
+
+    Route::get('/account/password', [AccountPasswordController::class, 'edit'])
+        ->middleware('can:change-own-password')
+        ->name('account.password.edit');
+
+    // Staff accounts (admins only). There is no delete route.
+    Route::get('/staff', [StaffController::class, 'index'])
+        ->middleware('can:manage-staff')
+        ->name('staff.index');
 
     Route::get('/', [DashboardController::class, 'index'])
         ->middleware('can:view-dashboard')
@@ -34,6 +49,23 @@ Route::middleware('auth')->group(function () {
 
     // Every state-changing route needs a permission and is rate limited.
     Route::middleware('throttle:staff-writes')->group(function () {
+        Route::put('/account/password', [AccountPasswordController::class, 'update'])
+            ->middleware('can:change-own-password')
+            ->name('account.password.update');
+
+        Route::post('/staff', [StaffController::class, 'store'])
+            ->middleware('can:manage-staff')
+            ->name('staff.store');
+        Route::put('/staff/{user}', [StaffController::class, 'update'])
+            ->middleware('can:manage-staff')
+            ->name('staff.update');
+        Route::post('/staff/{user}/status', [StaffController::class, 'updateStatus'])
+            ->middleware('can:manage-staff')
+            ->name('staff.status');
+        Route::post('/staff/{user}/password', [StaffController::class, 'resetPassword'])
+            ->middleware('can:manage-staff')
+            ->name('staff.password');
+
         Route::post('/members', [MemberController::class, 'store'])
             ->middleware('can:create-member')
             ->name('members.store');

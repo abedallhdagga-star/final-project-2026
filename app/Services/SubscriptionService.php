@@ -7,6 +7,7 @@ use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Models\User;
 use App\Services\Concerns\LocksMembers;
 use App\Services\Concerns\LocksPayments;
 use Carbon\Carbon;
@@ -18,15 +19,21 @@ class SubscriptionService
 {
     use LocksMembers, LocksPayments;
 
+    /**
+     * $by is the logged-in staff member (from the authenticated session,
+     * never from request input). It is recorded as the subscription's and
+     * the invoice's created_by, and as paid_by when paid now.
+     */
     public function createSubscription(
         Member $member,
         Plan $plan,
+        User $by,
         bool $payNow = false,
         ?string $paymentMethod = null,
         ?string $idempotencyKey = null
     ): Subscription {
-        return $this->idempotent($idempotencyKey, function () use ($member, $plan, $payNow, $paymentMethod, $idempotencyKey) {
-            return DB::transaction(function () use ($member, $plan, $payNow, $paymentMethod, $idempotencyKey) {
+        return $this->idempotent($idempotencyKey, function () use ($member, $plan, $by, $payNow, $paymentMethod, $idempotencyKey) {
+            return DB::transaction(function () use ($member, $plan, $by, $payNow, $paymentMethod, $idempotencyKey) {
                 // Lock the member row so two concurrent requests for the same
                 // member are serialized and the dues check below stays valid.
                 $lockedMember = $this->lockMember($member->id);
@@ -54,15 +61,17 @@ class SubscriptionService
                 $startsAt = Carbon::today();
                 $endsAt = $startsAt->copy()->addDays($plan->duration_days);
 
-                $subscription = Subscription::create([
+                $subscription = new Subscription([
                     'member_id' => $lockedMember->id,
                     'plan_id' => $plan->id,
                     'starts_at' => $startsAt,
                     'ends_at' => $endsAt,
                     'status' => $payNow ? 'active' : 'pending',
                 ]);
+                $subscription->created_by = $by->id;
+                $subscription->save();
 
-                Payment::create([
+                $payment = new Payment([
                     'member_id' => $lockedMember->id,
                     'subscription_id' => $subscription->id,
                     'amount' => $plan->price,
@@ -73,16 +82,24 @@ class SubscriptionService
                     'idempotency_key' => $idempotencyKey,
                     'duration_days' => $plan->duration_days,
                 ]);
+                $payment->created_by = $by->id;
+                $payment->paid_by = $payNow ? $by->id : null;
+                $payment->save();
 
                 return $subscription;
             });
         });
     }
 
-    public function requestRenewal(Subscription $subscription, ?string $idempotencyKey = null): Payment
+    /**
+     * A renewal adds an unpaid invoice to the same subscription (it does not
+     * create a new subscription); $by is recorded as that invoice's
+     * created_by. Paying it later records paid_by (recordPayment).
+     */
+    public function requestRenewal(Subscription $subscription, User $by, ?string $idempotencyKey = null): Payment
     {
-        return $this->idempotent($idempotencyKey, function () use ($subscription, $idempotencyKey) {
-            return DB::transaction(function () use ($subscription, $idempotencyKey) {
+        return $this->idempotent($idempotencyKey, function () use ($subscription, $by, $idempotencyKey) {
+            return DB::transaction(function () use ($subscription, $by, $idempotencyKey) {
                 // Same lock order as createSubscription (member first), then the
                 // subscription, so the checks below use the current state.
                 $member = $this->lockMember($subscription->member_id);
@@ -111,7 +128,7 @@ class SubscriptionService
                     throw new BusinessRuleException('لا يمكن طلب تجديد لاشتراك مجمد أو ملغى.');
                 }
 
-                return Payment::create([
+                $invoice = new Payment([
                     'member_id' => $member->id,
                     'subscription_id' => $lockedSub->id,
                     'amount' => $lockedSub->plan->price,
@@ -120,13 +137,25 @@ class SubscriptionService
                     'idempotency_key' => $idempotencyKey,
                     'duration_days' => $lockedSub->plan->duration_days,
                 ]);
+                $invoice->created_by = $by->id;
+                $invoice->save();
+
+                return $invoice;
             });
         });
     }
 
-    public function recordPayment(Payment $payment, string $paymentMethod = 'cash'): Payment
+    /** $by (the logged-in staff member) is recorded as the invoice's paid_by. */
+    public function recordPayment(Payment $payment, User $by, string $paymentMethod = 'cash'): Payment
     {
-        return DB::transaction(function () use ($payment, $paymentMethod) {
+        return DB::transaction(function () use ($payment, $by, $paymentMethod) {
+            // Same lock order as cancellations: member, then payment, then
+            // subscription. On MySQL, changing payments.status updates the
+            // (member_id, status) index that backs the member foreign key,
+            // so InnoDB takes a shared lock on the member row; a cancel that
+            // already holds the member and waits for this payment would
+            // otherwise deadlock with us.
+            $this->lockMember($payment->member_id);
             $lockedPayment = $this->lockPayment($payment->id);
 
             match ($lockedPayment->status) {
@@ -136,11 +165,13 @@ class SubscriptionService
                 default => throw new BusinessRuleException('لا يمكن تسديد هذه الفاتورة.'),
             };
 
-            $lockedPayment->update([
+            $lockedPayment->fill([
                 'status' => 'paid',
                 'payment_method' => $paymentMethod,
                 'paid_at' => now(),
             ]);
+            $lockedPayment->paid_by = $by->id;
+            $lockedPayment->save();
 
             if ($lockedPayment->subscription_id) {
                 $subscription = Subscription::whereKey($lockedPayment->subscription_id)

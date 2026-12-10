@@ -43,6 +43,7 @@ class ConcurrentSubscriptionTest extends TestCase
         }
 
         Plan::factory()->create(['price' => 30, 'duration_days' => 7]);
+        User::factory()->admin()->create(); // the worker runs every action as the first admin
     }
 
     public function test_a_second_request_waits_for_the_member_lock_and_rechecks_dues(): void
@@ -147,6 +148,29 @@ class ConcurrentSubscriptionTest extends TestCase
 
         $this->assertResults($results, ok: 1, business: self::WORKERS - 1);
         $this->assertSame('cancelled', $subscription->fresh()->status);
+    }
+
+    public function test_two_admins_deactivating_each_other_leave_one_active_admin(): void
+    {
+        [$a, $b] = [User::query()->orderBy('id')->first(), User::factory()->admin()->create()];
+
+        // Half the workers: A deactivates B; the other half: B deactivates A.
+        $results = $this->runParallel(fn (int $i) => ['deactivate-staff', $i % 2 === 0 ? $b->id : $a->id, (string) ($i % 2 === 0 ? $a->id : $b->id)]);
+
+        $this->assertResults($results, ok: 1, business: self::WORKERS - 1);
+        $this->assertSame(1, User::where('role', 'admin')->where('is_active', true)->count());
+    }
+
+    public function test_admins_demoting_each_other_leave_one_admin(): void
+    {
+        $admins = collect([User::query()->orderBy('id')->first(), User::factory()->admin()->create(), User::factory()->admin()->create()]);
+
+        // Every admin tries to demote every other admin at once.
+        $pairs = $admins->crossJoin($admins)->reject(fn ($pair) => $pair[0]->id === $pair[1]->id)->values();
+        $results = $this->runParallel(fn (int $i) => ['demote-staff', $pairs[$i % $pairs->count()][1]->id, (string) $pairs[$i % $pairs->count()][0]->id]);
+
+        $this->assertSame(0, count(array_filter($results, fn ($r) => $r['result'] === 'error')), json_encode($results, JSON_UNESCAPED_UNICODE));
+        $this->assertSame(1, User::where('role', 'admin')->where('is_active', true)->count());
     }
 
     /**

@@ -7,6 +7,7 @@ use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Models\User;
 use App\Services\SubscriptionService;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
@@ -157,8 +158,8 @@ class ExpireSubscriptionsTest extends TestCase
         $this->assertSame('expired', $subscription->fresh()->status);
 
         $service = $this->app->make(SubscriptionService::class);
-        $invoice = $service->requestRenewal($subscription->fresh());
-        $service->recordPayment($invoice, 'cash');
+        $invoice = $service->requestRenewal($subscription->fresh(), User::factory()->cashier()->create());
+        $service->recordPayment($invoice, User::factory()->cashier()->create(), 'cash');
 
         $subscription->refresh();
         $this->assertSame('active', $subscription->status);
