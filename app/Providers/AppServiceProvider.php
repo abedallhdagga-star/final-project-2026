@@ -31,9 +31,10 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Staff permissions. Both roles handle day-to-day front-desk work;
-     * actions that move a subscription's end date outside the normal
-     * pay/renew flow are limited to admins.
+     * Staff permissions. Cashiers handle subscriptions, renewals and
+     * payments for existing members. Adding members, and actions that move
+     * a subscription's end date outside the normal pay/renew flow, are
+     * limited to admins.
      */
     private function defineAbilities(): void
     {
@@ -41,7 +42,7 @@ class AppServiceProvider extends ServiceProvider
         $admin = fn (User $user): bool => $user->isAdmin();
 
         Gate::define('view-dashboard', $staff);
-        Gate::define('create-member', $staff);
+        Gate::define('create-member', $admin);
         Gate::define('create-subscription', $staff);
         Gate::define('renew-subscription', $staff);
         Gate::define('record-payment', $staff);
