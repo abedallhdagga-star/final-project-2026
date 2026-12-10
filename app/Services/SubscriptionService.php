@@ -2,84 +2,103 @@
 
 namespace App\Services;
 
+use App\Exceptions\BusinessRuleException;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
 use Carbon\Carbon;
-use Exception;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 class SubscriptionService
 {
-
     public function createSubscription(
         Member $member,
         Plan $plan,
         bool $payNow = false,
-        ?string $paymentMethod = null
+        ?string $paymentMethod = null,
+        ?string $idempotencyKey = null
     ): Subscription {
-        if ($member->hasUnpaidDues()) {
-            throw new Exception(
-                'لا يمكن إنشاء اشتراك جديد لوجود مستحقات مالية سابقة بقيمة: ' . $member->unpaidAmount()
-            );
-        }
+        return $this->idempotent($idempotencyKey, function () use ($member, $plan, $payNow, $paymentMethod, $idempotencyKey) {
+            return DB::transaction(function () use ($member, $plan, $payNow, $paymentMethod, $idempotencyKey) {
+                // Lock the member row so two concurrent requests for the same
+                // member are serialized and the dues check below stays valid.
+                $lockedMember = $this->lockMember($member->id);
+                $this->ensureNoDuplicateRequest($idempotencyKey);
 
-        if ($payNow && !$paymentMethod) {
-            throw new Exception('يجب تحديد وسيلة الدفع عند اختيار الدفع الفوري.');
-        }
+                if ($lockedMember->hasUnpaidDues()) {
+                    throw new BusinessRuleException(
+                        'لا يمكن إنشاء اشتراك جديد لوجود مستحقات مالية سابقة بقيمة: '.$lockedMember->unpaidAmount()
+                    );
+                }
 
-        return DB::transaction(function () use ($member, $plan, $payNow, $paymentMethod) {
-            $startsAt = Carbon::today();
-            $endsAt = $startsAt->copy()->addDays($plan->duration_days);
+                if ($payNow && ! $paymentMethod) {
+                    throw new BusinessRuleException('يجب تحديد وسيلة الدفع عند اختيار الدفع الفوري.');
+                }
 
-            $subscription = Subscription::create([
-                'member_id' => $member->id,
-                'plan_id'   => $plan->id,
-                'starts_at' => $startsAt,
-                'ends_at'   => $endsAt,
-                'status'    => $payNow ? 'active' : 'pending',
-            ]);
+                $startsAt = Carbon::today();
+                $endsAt = $startsAt->copy()->addDays($plan->duration_days);
 
-            Payment::create([
-                'member_id'       => $member->id,
-                'subscription_id' => $subscription->id,
-                'amount'          => $plan->price,
-                'status'          => $payNow ? 'paid' : 'unpaid',
-                'payment_method'  => $payNow ? $paymentMethod : null,
-                'paid_at'         => $payNow ? now() : null,
-                'notes'           => 'رسوم اشتراك: ' . $plan->name,
-            ]);
+                $subscription = Subscription::create([
+                    'member_id' => $lockedMember->id,
+                    'plan_id' => $plan->id,
+                    'starts_at' => $startsAt,
+                    'ends_at' => $endsAt,
+                    'status' => $payNow ? 'active' : 'pending',
+                ]);
 
-            return $subscription;
+                Payment::create([
+                    'member_id' => $lockedMember->id,
+                    'subscription_id' => $subscription->id,
+                    'amount' => $plan->price,
+                    'status' => $payNow ? 'paid' : 'unpaid',
+                    'payment_method' => $payNow ? $paymentMethod : null,
+                    'paid_at' => $payNow ? now() : null,
+                    'notes' => 'رسوم اشتراك: '.$plan->name,
+                    'idempotency_key' => $idempotencyKey,
+                ]);
+
+                return $subscription;
+            });
         });
     }
 
-    public function requestRenewal(Subscription $subscription): Payment
+    public function requestRenewal(Subscription $subscription, ?string $idempotencyKey = null): Payment
     {
-        $member = $subscription->member;
+        return $this->idempotent($idempotencyKey, function () use ($subscription, $idempotencyKey) {
+            return DB::transaction(function () use ($subscription, $idempotencyKey) {
+                // Same lock order as createSubscription (member first), then the
+                // subscription, so the checks below use the current state.
+                $member = $this->lockMember($subscription->member_id);
+                $lockedSub = Subscription::with('plan')
+                    ->whereKey($subscription->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-        if ($member->hasUnpaidDues()) {
-            throw new Exception(
-                'لا يمكن تجديد الاشتراك لوجود مستحقات سابقة غير مسددة بقيمة: ' . $member->unpaidAmount()
-            );
-        }
+                $this->ensureNoDuplicateRequest($idempotencyKey);
 
-        if (in_array($subscription->status, ['frozen', 'cancelled'])) {
-            throw new Exception('لا يمكن طلب تجديد لاشتراك مجمد أو ملغى.');
-        }
+                if ($member->hasUnpaidDues()) {
+                    throw new BusinessRuleException(
+                        'لا يمكن تجديد الاشتراك لوجود مستحقات سابقة غير مسددة بقيمة: '.$member->unpaidAmount()
+                    );
+                }
 
-        $subscription->loadMissing('plan');
+                if (in_array($lockedSub->status, ['frozen', 'cancelled'])) {
+                    throw new BusinessRuleException('لا يمكن طلب تجديد لاشتراك مجمد أو ملغى.');
+                }
 
-        return Payment::create([
-            'member_id'       => $member->id,
-            'subscription_id' => $subscription->id,
-            'amount'          => $subscription->plan->price,
-            'status'          => 'unpaid',
-            'notes'           => 'تجديد اشتراك: ' . $subscription->plan->name,
-        ]);
+                return Payment::create([
+                    'member_id' => $member->id,
+                    'subscription_id' => $lockedSub->id,
+                    'amount' => $lockedSub->plan->price,
+                    'status' => 'unpaid',
+                    'notes' => 'تجديد اشتراك: '.$lockedSub->plan->name,
+                    'idempotency_key' => $idempotencyKey,
+                ]);
+            });
+        });
     }
-
 
     public function recordPayment(Payment $payment, string $paymentMethod = 'cash'): Payment
     {
@@ -87,13 +106,13 @@ class SubscriptionService
             $lockedPayment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedPayment->status === 'paid') {
-                throw new Exception('هذه الدفعة مسددة بالفعل.');
+                throw new BusinessRuleException('هذه الدفعة مسددة بالفعل.');
             }
 
             $lockedPayment->update([
-                'status'         => 'paid',
+                'status' => 'paid',
                 'payment_method' => $paymentMethod,
-                'paid_at'        => now(),
+                'paid_at' => now(),
             ]);
 
             if ($lockedPayment->subscription_id) {
@@ -109,8 +128,8 @@ class SubscriptionService
                         $startsAt = Carbon::today();
                         $subscription->update([
                             'starts_at' => $startsAt,
-                            'ends_at'   => $startsAt->copy()->addDays($durationDays),
-                            'status'    => 'active',
+                            'ends_at' => $startsAt->copy()->addDays($durationDays),
+                            'status' => 'active',
                         ]);
                     } elseif (in_array($subscription->status, ['active', 'expired'])) {
                         $baseDate = ($subscription->status === 'active' && $subscription->ends_at->isFuture())
@@ -119,7 +138,7 @@ class SubscriptionService
 
                         $subscription->update([
                             'ends_at' => $baseDate->addDays($durationDays),
-                            'status'  => 'active',
+                            'status' => 'active',
                         ]);
                     }
                 }
@@ -138,15 +157,15 @@ class SubscriptionService
                 ->firstOrFail();
 
             if ($lockedSub->status !== 'active') {
-                throw new Exception('يمكن تجميد الاشتراكات النشطة فقط.');
+                throw new BusinessRuleException('يمكن تجميد الاشتراكات النشطة فقط.');
             }
 
             if ($lockedSub->frozen_days_used >= $lockedSub->plan->max_freeze_days) {
-                throw new Exception('تم استنفاذ الحد الأقصى لأيام التجميد المسموحة في هذه الباقة.');
+                throw new BusinessRuleException('تم استنفاذ الحد الأقصى لأيام التجميد المسموحة في هذه الباقة.');
             }
 
             $lockedSub->update([
-                'status'    => 'frozen',
+                'status' => 'frozen',
                 'frozen_at' => Carbon::today(),
             ]);
 
@@ -162,8 +181,8 @@ class SubscriptionService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($lockedSub->status !== 'frozen' || !$lockedSub->frozen_at) {
-                throw new Exception('هذا الاشتراك ليس في حالة تجميد حالياً.');
+            if ($lockedSub->status !== 'frozen' || ! $lockedSub->frozen_at) {
+                throw new BusinessRuleException('هذا الاشتراك ليس في حالة تجميد حالياً.');
             }
 
             $frozenDays = max(0, $lockedSub->frozen_at->diffInDays(Carbon::today()));
@@ -171,13 +190,52 @@ class SubscriptionService
             $compensatedDays = min($frozenDays, $remainingAllowed);
 
             $lockedSub->update([
-                'status'           => 'active',
-                'ends_at'          => $lockedSub->ends_at->copy()->addDays($compensatedDays),
+                'status' => 'active',
+                'ends_at' => $lockedSub->ends_at->copy()->addDays($compensatedDays),
                 'frozen_days_used' => $lockedSub->frozen_days_used + $compensatedDays,
-                'frozen_at'        => null,
+                'frozen_at' => null,
             ]);
 
             return $lockedSub->fresh();
         });
+    }
+
+    private function lockMember(int $memberId): Member
+    {
+        return Member::whereKey($memberId)->lockForUpdate()->firstOrFail();
+    }
+
+    /**
+     * Refuse a form that was already processed (double click, browser
+     * resubmit). The key is generated per form render in the dashboard.
+     */
+    private function ensureNoDuplicateRequest(?string $idempotencyKey): void
+    {
+        if ($idempotencyKey !== null && Payment::where('idempotency_key', $idempotencyKey)->exists()) {
+            throw new BusinessRuleException('تمت معالجة هذا الطلب مسبقاً.');
+        }
+    }
+
+    /**
+     * If two submissions with the same key race past the check above, the
+     * unique index on payments.idempotency_key rejects the second insert and
+     * its transaction is rolled back.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    private function idempotent(?string $idempotencyKey, callable $callback): mixed
+    {
+        try {
+            return $callback();
+        } catch (UniqueConstraintViolationException $e) {
+            if ($idempotencyKey !== null && Payment::where('idempotency_key', $idempotencyKey)->exists()) {
+                throw new BusinessRuleException('تمت معالجة هذا الطلب مسبقاً.');
+            }
+
+            throw $e;
+        }
     }
 }

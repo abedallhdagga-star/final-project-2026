@@ -2,6 +2,11 @@
 
 namespace App\Providers;
 
+use App\Models\User;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +24,27 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        $this->defineAbilities();
+
+        RateLimiter::for('staff-writes', fn (Request $request) => Limit::perMinute(60)
+            ->by($request->user()?->id ?: $request->ip()));
+    }
+
+    /**
+     * Staff permissions. Both roles handle day-to-day front-desk work;
+     * actions that move a subscription's end date outside the normal
+     * pay/renew flow are limited to admins.
+     */
+    private function defineAbilities(): void
+    {
+        $staff = fn (User $user): bool => in_array($user->role, User::ROLES, true);
+        $admin = fn (User $user): bool => $user->isAdmin();
+
+        Gate::define('view-dashboard', $staff);
+        Gate::define('create-member', $staff);
+        Gate::define('create-subscription', $staff);
+        Gate::define('renew-subscription', $staff);
+        Gate::define('record-payment', $staff);
+        Gate::define('freeze-subscription', $admin);
     }
 }

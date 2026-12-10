@@ -1,20 +1,49 @@
 <?php
 
+use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\SubscriptionController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
-
-Route::resource('members', MemberController::class)->only(['index', 'store']);
-
-Route::prefix('subscriptions')->name('subscriptions.')->group(function () {
-    Route::post('/', [SubscriptionController::class, 'store'])->name('store');
-    Route::post('/{subscription}/renew', [SubscriptionController::class, 'renew'])->name('renew');
-    Route::post('/{subscription}/freeze', [SubscriptionController::class, 'freeze'])->name('freeze');
-    Route::post('/{subscription}/unfreeze', [SubscriptionController::class, 'unfreeze'])->name('unfreeze');
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [LoginController::class, 'create'])->name('login');
+    Route::post('/login', [LoginController::class, 'store'])->name('login.store');
 });
 
-Route::post('/payments/{payment}/pay', [PaymentController::class, 'pay'])->name('payments.pay');
+Route::middleware('auth')->group(function () {
+    Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
+
+    Route::get('/', [DashboardController::class, 'index'])
+        ->middleware('can:view-dashboard')
+        ->name('dashboard');
+
+    Route::get('/members', [MemberController::class, 'index'])->name('members.index');
+
+    // Every state-changing route needs a permission and is rate limited.
+    Route::middleware('throttle:staff-writes')->group(function () {
+        Route::post('/members', [MemberController::class, 'store'])
+            ->middleware('can:create-member')
+            ->name('members.store');
+
+        Route::prefix('subscriptions')->name('subscriptions.')->group(function () {
+            Route::post('/', [SubscriptionController::class, 'store'])
+                ->middleware('can:create-subscription')
+                ->name('store');
+            Route::post('/{subscription}/renew', [SubscriptionController::class, 'renew'])
+                ->middleware('can:renew-subscription')
+                ->name('renew');
+            Route::post('/{subscription}/freeze', [SubscriptionController::class, 'freeze'])
+                ->middleware('can:freeze-subscription')
+                ->name('freeze');
+            Route::post('/{subscription}/unfreeze', [SubscriptionController::class, 'unfreeze'])
+                ->middleware('can:freeze-subscription')
+                ->name('unfreeze');
+        });
+
+        Route::post('/payments/{payment}/pay', [PaymentController::class, 'pay'])
+            ->middleware('can:record-payment')
+            ->name('payments.pay');
+    });
+});
