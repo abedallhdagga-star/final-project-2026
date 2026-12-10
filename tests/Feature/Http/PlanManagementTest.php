@@ -246,7 +246,7 @@ class PlanManagementTest extends TestCase
         Carbon::setTestNow('2026-12-10 10:00:00');
         $plan = Plan::factory()->create(['name' => 'شهري', 'price' => 45, 'duration_days' => 30, 'max_freeze_days' => 7]);
         $member = Member::factory()->create();
-        $subscription = app(SubscriptionService::class)->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash');
+        $subscription = app(SubscriptionService::class)->createSubscription($member, $plan, User::factory()->cashier()->create(), payNow: true, paymentMethod: 'cash');
         $before = $this->snapshot();
 
         $this->actingAs($this->admin())
@@ -326,7 +326,7 @@ class PlanManagementTest extends TestCase
         $stale = Plan::factory()->create();
         Plan::whereKey($stale->id)->update(['is_active' => false]);
         $this->expectException(BusinessRuleException::class);
-        app(SubscriptionService::class)->createSubscription($member, $stale);
+        app(SubscriptionService::class)->createSubscription($member, $stale, User::factory()->cashier()->create());
     }
 
     public function test_deactivating_changes_no_subscription_or_payment(): void
@@ -352,15 +352,15 @@ class PlanManagementTest extends TestCase
         $service = app(SubscriptionService::class);
         $plan = Plan::factory()->create(['duration_days' => 30, 'max_freeze_days' => 7]);
         $member = Member::factory()->create();
-        $subscription = $service->createSubscription($member, $plan);
+        $subscription = $service->createSubscription($member, $plan, User::factory()->cashier()->create());
         app(PlanService::class)->setActive($plan, false);
 
         // Paying, freezing, unfreezing, renewing and expiring still work.
-        $service->recordPayment($subscription->payments()->sole(), 'cash');
+        $service->recordPayment($subscription->payments()->sole(), User::factory()->cashier()->create(), 'cash');
         $service->freezeSubscription($subscription->fresh());
         $service->unfreezeSubscription($subscription->fresh());
-        $renewal = $service->requestRenewal($subscription->fresh());
-        $service->recordPayment($renewal, 'card');
+        $renewal = $service->requestRenewal($subscription->fresh(), User::factory()->cashier()->create());
+        $service->recordPayment($renewal, User::factory()->cashier()->create(), 'card');
 
         $this->assertSame('active', $subscription->fresh()->status);
         $this->assertSame('2027-02-08', $subscription->fresh()->ends_at->toDateString());
@@ -441,7 +441,7 @@ class PlanManagementTest extends TestCase
     {
         $plan = Plan::factory()->create();
         $stale = Plan::find($plan->id);
-        app(SubscriptionService::class)->createSubscription(Member::factory()->create(), $plan);
+        app(SubscriptionService::class)->createSubscription(Member::factory()->create(), $plan, User::factory()->cashier()->create());
 
         try {
             app(PlanService::class)->deletePlan($stale);

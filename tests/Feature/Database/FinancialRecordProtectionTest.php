@@ -80,11 +80,14 @@ class FinancialRecordProtectionTest extends TestCase
 
         $this->assertSame([
             'payments.cancelled_by' => 'restrict',
+            'payments.created_by' => 'restrict',
             'payments.member_id' => 'restrict',
+            'payments.paid_by' => 'restrict',
             'payments.subscription_id' => 'restrict',
             'refunds.payment_id' => 'restrict',
             'refunds.refunded_by' => 'restrict',
             'subscriptions.cancelled_by' => 'restrict',
+            'subscriptions.created_by' => 'restrict',
             'subscriptions.member_id' => 'restrict',
             'subscriptions.plan_id' => 'restrict',
         ], $rules);

@@ -15,7 +15,7 @@ class StaffAccountsTest extends TestCase
     public function test_staff_create_command_creates_an_account_with_a_hashed_password(): void
     {
         $this->artisan('staff:create', ['email' => 'boss@example.com', '--role' => 'admin', '--name' => 'المدير'])
-            ->expectsQuestion('Password (min 8 characters)', 'secret-pass-1')
+            ->expectsQuestion('Password (min 10 characters)', 'secret-pass-1')
             ->expectsQuestion('Confirm password', 'secret-pass-1')
             ->assertSuccessful();
 
@@ -28,7 +28,7 @@ class StaffAccountsTest extends TestCase
     public function test_staff_create_command_rejects_bad_input(): void
     {
         $this->artisan('staff:create', ['email' => 'x@example.com', '--role' => 'owner'])
-            ->expectsQuestion('Password (min 8 characters)', 'short')
+            ->expectsQuestion('Password (min 10 characters)', 'short')
             ->expectsQuestion('Confirm password', 'different')
             ->assertFailed();
 

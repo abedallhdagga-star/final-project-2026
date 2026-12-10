@@ -38,8 +38,10 @@ class AppServiceProvider extends ServiceProvider
      */
     private function defineAbilities(): void
     {
-        $staff = fn (User $user): bool => in_array($user->role, User::ROLES, true);
-        $admin = fn (User $user): bool => $user->isAdmin();
+        // A deactivated account has no ability at all (EnsureAccountIsActive
+        // also signs it out on its next request).
+        $staff = fn (User $user): bool => $user->isActive() && in_array($user->role, User::ROLES, true);
+        $admin = fn (User $user): bool => $user->isActive() && $user->isAdmin();
 
         Gate::define('view-dashboard', $staff);
         Gate::define('create-member', $admin);
@@ -55,5 +57,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('refund-payment', $admin);
         Gate::define('view-reports', $admin); // financial reports page (read only)
         Gate::define('export-reports', $admin); // CSV download of the same reports
+        Gate::define('manage-staff', $admin); // staff accounts: list, add, edit, (de)activate, set password
+        Gate::define('change-own-password', $staff);
     }
 }

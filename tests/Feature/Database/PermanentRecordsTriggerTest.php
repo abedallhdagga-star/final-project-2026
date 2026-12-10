@@ -161,10 +161,10 @@ class PermanentRecordsTriggerTest extends TestCase
         $member = Member::factory()->create();
         $plan = Plan::factory()->create(['duration_days' => 30]);
 
-        $subscription = $service->createSubscription($member, $plan);
-        $service->recordPayment($subscription->payments()->sole(), 'cash');
-        $renewal = $service->requestRenewal($subscription->fresh());
-        $service->recordPayment($renewal, 'card');
+        $subscription = $service->createSubscription($member, $plan, User::factory()->cashier()->create());
+        $service->recordPayment($subscription->payments()->sole(), User::factory()->cashier()->create(), 'cash');
+        $renewal = $service->requestRenewal($subscription->fresh(), User::factory()->cashier()->create());
+        $service->recordPayment($renewal, User::factory()->cashier()->create(), 'card');
         $service->freezeSubscription($subscription->fresh());
         $service->unfreezeSubscription($subscription->fresh());
 

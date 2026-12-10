@@ -103,6 +103,10 @@
             <span>{{ auth()->user()->name }}</span>
             <span class="badge">{{ auth()->user()->roleLabel() }}</span>
             <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
+            @can('manage-staff')
+                <a class="btn-plain topbar-link" href="{{ route('staff.index') }}">الموظفون</a>
+            @endcan
+            <a class="btn-plain topbar-link" href="{{ route('account.password.edit') }}">كلمة المرور</a>
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
                 @csrf
                 <button class="btn-plain" type="submit">تسجيل الخروج</button>

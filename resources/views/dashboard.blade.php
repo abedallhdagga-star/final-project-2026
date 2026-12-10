@@ -88,6 +88,10 @@
             @can('view-reports')
                 <a class="btn-plain topbar-link" href="{{ route('reports.index') }}">التقارير المالية</a>
             @endcan
+            @can('manage-staff')
+                <a class="btn-plain topbar-link" href="{{ route('staff.index') }}">الموظفون</a>
+            @endcan
+            <a class="btn-plain topbar-link" href="{{ route('account.password.edit') }}">كلمة المرور</a>
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
                 @csrf
                 <button class="btn-plain" type="submit">تسجيل الخروج</button>
@@ -378,7 +382,12 @@
             @forelse($subscriptions as $sub)
                 <tr>
                     <td>{{ $sub->member->name }}@if($sub->member->trashed()) <span class="badge">محذوف</span>@endif</td>
-                    <td>{{ $sub->plan->name }}</td>
+                    <td>
+                        {{ $sub->plan->name }}
+                        @if($sub->createdBy)
+                            <div class="audit-note">أنشأه: {{ $sub->createdBy->name }}</div>
+                        @endif
+                    </td>
                     <td>{{ $sub->starts_at?->toDateString() }}</td>
                     <td>{{ $sub->ends_at?->toDateString() }}</td>
                     <td>
@@ -469,7 +478,15 @@
                             <div class="audit-note">استرداد {{ $refund->amount }} في {{ $refund->refunded_at->format('Y-m-d H:i') }} بواسطة {{ $refund->refundedBy?->name }}<br>السبب: {{ $refund->reason }}</div>
                         @endforeach
                     </td>
-                    <td>{{ $payment->notes }}</td>
+                    <td>
+                        {{ $payment->notes }}
+                        @if($payment->createdBy)
+                            <div class="audit-note">أصدرها: {{ $payment->createdBy->name }}</div>
+                        @endif
+                        @if($payment->paidBy)
+                            <div class="audit-note">سجّل السداد: {{ $payment->paidBy->name }}@if($payment->paid_at) في {{ $payment->paid_at->format('Y-m-d H:i') }}@endif</div>
+                        @endif
+                    </td>
                     <td>
                         @if($payment->status === 'unpaid')
                             @can('record-payment')

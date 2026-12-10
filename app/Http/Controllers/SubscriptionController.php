@@ -37,6 +37,7 @@ class SubscriptionController extends Controller
         $this->subscriptionService->createSubscription(
             member: Member::findOrFail($validated['member_id']),
             plan: Plan::findOrFail($validated['plan_id']),
+            by: $request->user(),
             payNow: (bool) ($validated['pay_now'] ?? false),
             paymentMethod: $validated['payment_method'] ?? null,
             idempotencyKey: $validated['idempotency_key'] ?? null,
@@ -54,8 +55,9 @@ class SubscriptionController extends Controller
         ]);
 
         $this->subscriptionService->requestRenewal(
-            $subscription,
-            $validated['idempotency_key'] ?? null,
+            subscription: $subscription,
+            by: $request->user(),
+            idempotencyKey: $validated['idempotency_key'] ?? null,
         );
 
         return redirect()

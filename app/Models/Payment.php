@@ -45,6 +45,13 @@ class Payment extends Model
             if ($payment->isDirty('duration_days') && $payment->getOriginal('duration_days') !== null) {
                 throw new LogicException('Invoice duration is fixed when the invoice is created and cannot be changed.');
             }
+
+            // Who issued and who collected an invoice is permanent once recorded.
+            foreach (['created_by', 'paid_by'] as $actor) {
+                if ($payment->isDirty($actor) && $payment->getOriginal($actor) !== null) {
+                    throw new LogicException("Payment {$actor} is recorded once and cannot be changed.");
+                }
+            }
         });
     }
 
@@ -63,6 +70,18 @@ class Payment extends Model
     public function cancelledBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'cancelled_by');
+    }
+
+    /** The staff member who issued the invoice (NULL before this was recorded). */
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** The staff member who recorded the payment (NULL before this was recorded). */
+    public function paidBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'paid_by');
     }
 
     public function refunds(): HasMany

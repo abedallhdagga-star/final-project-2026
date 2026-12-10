@@ -7,6 +7,7 @@ use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Models\User;
 use App\Services\SubscriptionService;
 use Exception;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -37,7 +38,7 @@ class SubscriptionServiceTest extends TestCase
         $member = Member::factory()->create();
         $plan = Plan::factory()->create(['price' => 30, 'duration_days' => 7]);
 
-        $subscription = $this->service->createSubscription($member, $plan);
+        $subscription = $this->service->createSubscription($member, $plan, User::factory()->cashier()->create());
 
         $this->assertSame('pending', $subscription->status);
         $this->assertSame('2026-12-10', $subscription->starts_at->toDateString());
@@ -55,7 +56,7 @@ class SubscriptionServiceTest extends TestCase
         $member = Member::factory()->create();
         $plan = Plan::factory()->create(['price' => 45, 'duration_days' => 30]);
 
-        $subscription = $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash');
+        $subscription = $this->service->createSubscription($member, $plan, User::factory()->cashier()->create(), payNow: true, paymentMethod: 'cash');
 
         $this->assertSame('active', $subscription->status);
         $this->assertSame('2027-01-09', $subscription->ends_at->toDateString());
@@ -74,7 +75,7 @@ class SubscriptionServiceTest extends TestCase
         $this->expectException(Exception::class);
 
         try {
-            $this->service->createSubscription($member, $plan, payNow: true);
+            $this->service->createSubscription($member, $plan, User::factory()->cashier()->create(), payNow: true);
         } finally {
             $this->assertSame(0, Subscription::count());
             $this->assertSame(0, Payment::count());
@@ -90,7 +91,7 @@ class SubscriptionServiceTest extends TestCase
         $this->expectException(Exception::class);
 
         try {
-            $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash');
+            $this->service->createSubscription($member, $plan, User::factory()->cashier()->create(), payNow: true, paymentMethod: 'cash');
         } finally {
             $this->assertSame(0, Subscription::count());
         }
@@ -102,7 +103,7 @@ class SubscriptionServiceTest extends TestCase
         $subscription = Subscription::factory()->for($plan)->create();
         $endsAt = $subscription->ends_at->toDateString();
 
-        $payment = $this->service->requestRenewal($subscription);
+        $payment = $this->service->requestRenewal($subscription, User::factory()->cashier()->create());
 
         $this->assertSame('unpaid', $payment->status);
         $this->assertSame($subscription->id, $payment->subscription_id);
@@ -118,7 +119,7 @@ class SubscriptionServiceTest extends TestCase
 
         $this->expectException(Exception::class);
 
-        $this->service->requestRenewal($subscription);
+        $this->service->requestRenewal($subscription, User::factory()->cashier()->create());
     }
 
     public function test_request_renewal_is_blocked_for_frozen_and_cancelled_subscriptions(): void
@@ -127,7 +128,7 @@ class SubscriptionServiceTest extends TestCase
             $subscription = Subscription::factory()->{$state}()->create();
 
             try {
-                $this->service->requestRenewal($subscription);
+                $this->service->requestRenewal($subscription, User::factory()->cashier()->create());
                 $this->fail("Renewal of a {$state} subscription should be refused.");
             } catch (Exception $e) {
                 $this->assertSame(0, $subscription->payments()->count());
@@ -144,7 +145,7 @@ class SubscriptionServiceTest extends TestCase
         ]);
         $payment = Payment::factory()->for($subscription->member)->for($subscription)->create();
 
-        $paid = $this->service->recordPayment($payment, 'transfer');
+        $paid = $this->service->recordPayment($payment, User::factory()->cashier()->create(), 'transfer');
 
         $this->assertSame('paid', $paid->status);
         $this->assertSame('transfer', $paid->payment_method);
@@ -162,7 +163,7 @@ class SubscriptionServiceTest extends TestCase
         $subscription = Subscription::factory()->for($plan)->create(['ends_at' => '2026-12-20']);
         $payment = Payment::factory()->for($subscription->member)->for($subscription)->create();
 
-        $this->service->recordPayment($payment);
+        $this->service->recordPayment($payment, User::factory()->cashier()->create());
 
         $subscription->refresh();
         $this->assertSame('active', $subscription->status);
@@ -175,7 +176,7 @@ class SubscriptionServiceTest extends TestCase
         $subscription = Subscription::factory()->expired()->for($plan)->create();
         $payment = Payment::factory()->for($subscription->member)->for($subscription)->create();
 
-        $this->service->recordPayment($payment);
+        $this->service->recordPayment($payment, User::factory()->cashier()->create());
 
         $subscription->refresh();
         $this->assertSame('active', $subscription->status);
@@ -188,10 +189,10 @@ class SubscriptionServiceTest extends TestCase
         $subscription = Subscription::factory()->for($plan)->create(['ends_at' => '2026-12-20']);
         $payment = Payment::factory()->for($subscription->member)->for($subscription)->create();
 
-        $this->service->recordPayment($payment);
+        $this->service->recordPayment($payment, User::factory()->cashier()->create());
 
         try {
-            $this->service->recordPayment($payment);
+            $this->service->recordPayment($payment, User::factory()->cashier()->create());
             $this->fail('A second payment on the same invoice should be refused.');
         } catch (Exception $e) {
             // The subscription must only be extended once.
@@ -276,7 +277,7 @@ class SubscriptionServiceTest extends TestCase
         Subscription::whereKey($subscription->id)->update(['status' => 'frozen', 'frozen_at' => now()]);
 
         try {
-            $this->service->requestRenewal($stale);
+            $this->service->requestRenewal($stale, User::factory()->cashier()->create());
             $this->fail('Renewal of a frozen subscription should be refused.');
         } catch (BusinessRuleException $e) {
             $this->assertSame('لا يمكن طلب تجديد لاشتراك مجمد أو ملغى.', $e->getMessage());
@@ -289,10 +290,10 @@ class SubscriptionServiceTest extends TestCase
     {
         $subscription = Subscription::factory()->create(['status' => 'active']);
 
-        $this->service->requestRenewal($subscription);
+        $this->service->requestRenewal($subscription, User::factory()->cashier()->create());
 
         $this->expectException(BusinessRuleException::class);
-        $this->service->requestRenewal($subscription);
+        $this->service->requestRenewal($subscription, User::factory()->cashier()->create());
     }
 
     public function test_same_idempotency_key_cannot_create_two_subscriptions(): void
@@ -300,10 +301,10 @@ class SubscriptionServiceTest extends TestCase
         $member = Member::factory()->create();
         $plan = Plan::factory()->create();
 
-        $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-1');
+        $this->service->createSubscription($member, $plan, User::factory()->cashier()->create(), payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-1');
 
         try {
-            $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-1');
+            $this->service->createSubscription($member, $plan, User::factory()->cashier()->create(), payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-1');
             $this->fail('Duplicate submit should be refused.');
         } catch (BusinessRuleException $e) {
             $this->assertSame('تمت معالجة هذا الطلب مسبقاً.', $e->getMessage());
@@ -313,7 +314,7 @@ class SubscriptionServiceTest extends TestCase
         $this->assertSame(1, Payment::count());
 
         // A new form (new key) is a deliberate second subscription and is allowed.
-        $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-2');
+        $this->service->createSubscription($member, $plan, User::factory()->cashier()->create(), payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-2');
         $this->assertSame(2, Subscription::count());
     }
 
@@ -323,7 +324,7 @@ class SubscriptionServiceTest extends TestCase
         $plan = Plan::factory()->create();
 
         try {
-            $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: null, idempotencyKey: 'form-x');
+            $this->service->createSubscription($member, $plan, User::factory()->cashier()->create(), payNow: true, paymentMethod: null, idempotencyKey: 'form-x');
         } catch (BusinessRuleException) {
         }
 
@@ -331,7 +332,7 @@ class SubscriptionServiceTest extends TestCase
         $this->assertSame(0, Payment::count());
 
         // The key was not used up by the failed attempt.
-        $this->service->createSubscription($member, $plan, payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-x');
+        $this->service->createSubscription($member, $plan, User::factory()->cashier()->create(), payNow: true, paymentMethod: 'cash', idempotencyKey: 'form-x');
         $this->assertSame(1, Subscription::count());
     }
 
@@ -349,6 +350,6 @@ class SubscriptionServiceTest extends TestCase
         Payment::factory()->for($member)->create(['status' => 'unpaid']);
 
         $this->expectException(BusinessRuleException::class);
-        $this->service->createSubscription($member, Plan::factory()->create());
+        $this->service->createSubscription($member, Plan::factory()->create(), User::factory()->cashier()->create());
     }
 }
