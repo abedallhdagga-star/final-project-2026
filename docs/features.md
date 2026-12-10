@@ -39,13 +39,16 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
 | GET | `/` | `dashboard` | `DashboardController@index` | admin, cashier | [Dashboard](#1-dashboard) |
 | GET | `/members` | `members.index` | `MemberController@index` (redirects to `/`) | admin, cashier | [Members](#2-member-management) |
 | POST | `/members` | `members.store` | `MemberController@store` | admin only | [Members](#2-member-management) |
+| PUT | `/members/{member}` | `members.update` | `MemberController@update` | admin only | [Members](#2-member-management) |
+| POST | `/members/{member}/status` | `members.status` | `MemberController@updateStatus` | admin, cashier | [Members](#2-member-management) |
+| DELETE | `/members/{member}` | `members.destroy` | `MemberController@destroy` | admin only | [Members](#2-member-management) |
 | POST | `/subscriptions` | `subscriptions.store` | `SubscriptionController@store` | admin, cashier | [Create subscription](#4-create-a-subscription) |
 | POST | `/subscriptions/{subscription}/renew` | `subscriptions.renew` | `SubscriptionController@renew` | admin, cashier | [Renewal](#5-subscription-renewal) |
 | POST | `/subscriptions/{subscription}/freeze` | `subscriptions.freeze` | `SubscriptionController@freeze` | admin only | [Freeze](#6-freeze-and-unfreeze) |
 | POST | `/subscriptions/{subscription}/unfreeze` | `subscriptions.unfreeze` | `SubscriptionController@unfreeze` | admin only | [Freeze](#6-freeze-and-unfreeze) |
 | POST | `/payments/{payment}/pay` | `payments.pay` | `PaymentController@pay` | admin, cashier | [Payments](#7-record-a-payment) |
 
-All POST routes except login/logout use the `staff-writes` rate limiter (60 requests per minute per user, defined in `AppServiceProvider`).
+All write routes (POST, PUT, DELETE) except login/logout use the `staff-writes` rate limiter (60 requests per minute per user, defined in `AppServiceProvider`).
 
 ---
 
@@ -57,6 +60,8 @@ All POST routes except login/logout use the `staff-writes` rate limiter (60 requ
 | --- | --- | --- |
 | `view-dashboard` | yes | yes |
 | `create-member` | yes | no |
+| `manage-members` (edit, delete) | yes | no |
+| `change-member-status` (deactivate, reactivate) | yes | yes |
 | `create-subscription` | yes | yes |
 | `renew-subscription` | yes | yes |
 | `record-payment` | yes | yes |
@@ -102,19 +107,68 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 ## 2. Member management
 
-**Description.** Admins add a member with a name, phone and optional email. Members are listed on the dashboard with their total unpaid dues. There is no edit, delete or deactivate action yet.
+**Description.** Admins add, edit and delete members. Admins and cashiers can deactivate and reactivate them. Members are listed on the dashboard with their status and total unpaid dues. In each member row, admins get an "تعديل" toggle that opens an inline edit form and a "حذف" button; both roles get "تعطيل"/"تفعيل". Deactivating and deleting ask for a browser confirmation first. Buttons a user may not use are not rendered, and the routes enforce the same rules (403).
 
-**Routes.** `POST /members` (`members.store`), `GET /members` (`members.index`, redirects to the dashboard)
+**Why edit is admin-only.** Adding members was made admin-only by the owner's decision. Editing a member's name or phone is the same kind of change, so it follows the same rule. Deactivate/reactivate is open to cashiers, as the owner asked.
+
+**Routes.** `POST /members` (`members.store`), `PUT /members/{member}` (`members.update`), `POST /members/{member}/status` (`members.status`), `DELETE /members/{member}` (`members.destroy`), `GET /members` (`members.index`, redirects to the dashboard)
 
 **Files.**
 - `app/Http/Controllers/MemberController.php`
-- `app/Models/Member.php` (`subscriptions()`, `payments()`, `hasUnpaidDues()`, `unpaidAmount()`)
-- `database/migrations/2026_12_09_163519_create_members_table.php`
+- `app/Services/MemberService.php` (`updateMember`, `setStatus`, `deleteMember`)
+- `app/Services/Concerns/LocksMembers.php` (`lockMember`, shared with `SubscriptionService`)
+- `app/Models/Member.php` (`SoftDeletes`, `isActive()`, `statusLabel()`, `subscriptions()`, `payments()`, `hasUnpaidDues()`, `unpaidAmount()`)
+- `database/migrations/2026_12_09_163519_create_members_table.php`, `database/migrations/2026_12_10_000003_add_soft_deletes_to_members_table.php`
 - `database/factories/MemberFactory.php`
+- `tests/Feature/Http/MemberManagementTest.php`, `tests/Unit/MemberStatusTest.php`
 
-**Validation.** `name` required, max 255; `phone` required, max 30, unique; `email` optional, valid email, unique.
+**Validation.** `name` required, max 255; `phone` required, max 30, unique; `email` optional, valid email, unique. On edit, the member's own phone and email are allowed. The unique checks also count soft-deleted members, the same as the database's unique indexes, so a deleted member's phone can't be reused. Editing never changes `status`, subscriptions or payments.
 
-**Data.** `members`: `name`, `phone` (unique), `email` (nullable, unique), `status` enum `active | inactive` (default `active`; not changeable from the UI).
+**Activate / deactivate.**
+- `status` is `active` or `inactive`. Setting the status it already has is refused with a message.
+- Deactivating changes only `members.status`. Subscriptions, invoices and payments are not touched.
+- A deactivated member can't get a new subscription or a renewal (`SubscriptionService` refuses, and the "create subscription" list only shows active members). Their running subscriptions continue until they end, their record stays visible, and their existing invoices can still be paid.
+
+**Delete.**
+- Members are soft deleted (`deleted_at`). The UI never calls `forceDelete`. A deleted member disappears from the members list, the member count and the "create subscription" list, their routes return 404, and they can't get a new subscription or renewal.
+- Refused while the member has an `active`, `frozen` or `pending` subscription, or any `unpaid` invoice. The check is in `MemberService`, not only in the UI.
+- A member with only completed history (expired or cancelled subscriptions, paid or refunded payments) can be deleted. Their subscriptions and payments stay as they are and still appear in the subscriptions and payments tables, with the member's name and a "محذوف" badge (`member()` on `Payment` and `Subscription` uses `withTrashed()`).
+
+**Concurrency.** Edit, status change and delete run in a transaction that first locks the member row with the same `lockMember` helper as create/renew (including the SQLite no-op write). The delete checks run on the locked row, so a subscription or invoice created at the same moment can't slip in between the check and the delete, and a create that runs after a deactivation sees the new status.
+
+**Data.** `members`: `name`, `phone` (unique), `email` (nullable, unique), `status` enum `active | inactive` (default `active`), `deleted_at` (nullable).
+
+**Data protection policy.**
+- Deleting a member in the app is always a soft delete. There is no route, button, command or code path that permanently deletes a member, subscription, invoice or payment. The only `DELETE` route is `members.destroy`.
+- `Member` stops `forceDelete()` (`forceDeleting` event), and `Subscription` and `Payment` stop `delete()` (`App\Models\Concerns\PreventsDeletion`). These throw a `LogicException`, which the user sees as the generic error message. They cover Eloquent model calls, not raw query-builder deletes; the foreign keys below cover those.
+- In the database, every foreign key from financial records is `ON DELETE RESTRICT` (migration `2026_12_10_000004_restrict_deletes_on_financial_foreign_keys.php`):
+
+  | Foreign key | Before | Now |
+  | --- | --- | --- |
+  | `subscriptions.member_id` → `members` | CASCADE | RESTRICT |
+  | `payments.member_id` → `members` | CASCADE | RESTRICT |
+  | `payments.subscription_id` → `subscriptions` | SET NULL | RESTRICT |
+  | `subscriptions.plan_id` → `plans` | RESTRICT | RESTRICT (unchanged) |
+
+  So no delete of a member or subscription can remove or unlink a financial row. (With the triggers below, these deletes are refused even earlier; the foreign keys remain as a second guard.)
+- Deleted members' history stays visible: their subscriptions and payments remain in the dashboard tables with a "محذوف" badge. A deleted member's phone and email stay reserved.
+- Database triggers refuse every `DELETE` on `members`, `subscriptions` and `payments`, even from SQL run outside Laravel (migration `2026_12_10_000005_prevent_deletes_on_permanent_tables.php`). Soft deleting a member is an `UPDATE` of `deleted_at`, so it still works, and so do all inserts and updates (create, renew, pay, freeze, edit, deactivate, expire). The error says, for example, "Rows in payments are kept permanently and cannot be deleted (use soft delete for members)." In the app, a refused delete would show the generic error message.
+
+  | Database | Triggers | Error |
+  | --- | --- | --- |
+  | SQLite | `prevent_delete_<table>`: `BEFORE DELETE ... SELECT RAISE(ABORT, ...)` | constraint error (code 19) with the message |
+  | PostgreSQL | `prevent_delete_<table>` (`BEFORE DELETE`, per statement) and `prevent_truncate_<table>` (`BEFORE TRUNCATE`), both calling the function `prevent_permanent_delete()` | `restrict_violation` (SQLSTATE 23001) with the message |
+  | MySQL | `prevent_delete_<table>`: `BEFORE DELETE ... FOR EACH ROW SIGNAL SQLSTATE '45000'` | SQLSTATE 45000 with the message |
+
+  On PostgreSQL the trigger runs per statement, so even a `DELETE` that matches no row is refused.
+- MySQL setup: with binary logging on (MySQL's default), only a user with `SUPER` can create triggers unless `log_bin_trust_function_creators = 1`. So before running `php artisan migrate` on MySQL, either set that variable (`SET GLOBAL log_bin_trust_function_creators = 1;` as an admin, or in the server config), or run the migrations as a privileged user. Without it the migration stops with error 1419 before creating any trigger, and nothing else changes; it can be run again after fixing. CI sets the variable for its MySQL service. PostgreSQL and SQLite need nothing extra (on PostgreSQL the migrating user must own the tables, as usual).
+- Limits: MySQL has no `TRUNCATE` trigger. `TRUNCATE members` and `TRUNCATE subscriptions` are still refused there because other tables' foreign keys point at them, but `TRUNCATE payments` is not blocked on MySQL. `DROP TABLE` isn't a delete and isn't blocked on any database (that needs database permissions: give the app's database user no `DROP`/`TRUNCATE` rights in production). A database administrator can also drop the triggers. Running `php artisan migrate:rollback` past this migration removes the triggers (it doesn't touch data).
+- `migrate:fresh` and the test suite's `RefreshDatabase` still work: they drop and recreate tables, and test transactions are rolled back, which isn't a `DELETE`.
+
+**How the migration keeps data safe.** It changes constraints only; no row is inserted, updated or deleted, and `down()` restores the previous rules the same way.
+- PostgreSQL / MySQL: each foreign key is dropped and re-added under the same name.
+- SQLite can't alter a foreign key, so the two tables are rebuilt with SQLite's documented procedure: the original `CREATE TABLE` text is copied with only the `on delete` words replaced (each must match exactly once, or nothing changes), rows are copied, the old table is dropped and the copy renamed, the same indexes and triggers are recreated from their saved SQL, and the AUTOINCREMENT counter is kept. Laravel's own `Schema::table()` rebuild was not used because it drops the enum `CHECK` constraints. Foreign keys are switched off first, outside any transaction (`$withinTransaction = false`), because SQLite ignores that switch inside a transaction and, with foreign keys on, dropping `subscriptions` would run the old `SET NULL` rule and clear every `payments.subscription_id` (checked: 32 of 32 links were lost in that case). The rebuild then runs in one transaction and is rolled back unless row counts match and `PRAGMA foreign_key_check` is empty.
+- Checked with real data (34 members, 32 subscriptions, 62 payments, including a soft-deleted member) on a SQLite file and on PostgreSQL 16: after `up()`, after `down()` and after `up()` again, every row, column, index and CHECK constraint was identical, and only the delete rules changed. `RestrictDeletesMigrationTest` repeats this on every database CI runs (SQLite, PostgreSQL 16, MySQL 8.4).
 
 ## 3. Plans
 
@@ -253,6 +307,10 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 ---
 
+## Permanent records
+
+Members, subscriptions, invoices and payments are never deleted. Members are soft deleted (hidden from lists, kept in the table), and their history stays visible. The app has no hard delete anywhere, the models refuse it, the foreign keys are `RESTRICT`, and database triggers refuse any `DELETE` on the three tables. See [Member management](#2-member-management) for details and limits.
+
 ## Concurrency and database support
 
 `createSubscription` and `requestRenewal` lock the member row (`SubscriptionService::lockMember`) before checking dues. How that lock works depends on the database:
@@ -283,7 +341,7 @@ These are gaps found in the code, listed so nobody assumes they exist:
 - No audit trail of which staff member recorded a payment.
 - No cancel action, even though `cancelled` is a valid status.
 - No refunds, even though `refunded` is a valid payment status.
-- No edit/delete for members, and no UI to manage plans.
+- No UI to manage plans.
 - No search, filters or reports on the dashboard.
 - No English translation files; all strings are hard-coded Arabic.
 
@@ -298,6 +356,11 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Http/FinancialOperationsTest.php` | Create/renew/pay through the forms, double-submit protection, invalid method, business errors shown and not logged, Arabic 404 |
 | `tests/Feature/Http/ErrorDisclosureTest.php` | Unexpected errors on all 5 service-backed write routes, with `APP_DEBUG` on and off: only the safe Arabic message is shown, nothing leaks into the page or session, and the error is logged with operation, class, user and record ids but no password or token. A database error on GET shows the 500 page. Validation, business-rule, 403 and 404 responses still work and aren't logged. No controller contains `getMessage(`, `catch (Throwable` or `getTrace`. |
 | `tests/Concurrency/ConcurrentSubscriptionTest.php` (+ `worker.php`) | Opt-in, real parallel processes: second request waits for the member lock and re-checks dues; 8 parallel creates → 1 subscription; 8 parallel renewals → 1 invoice; 8 parallel double submits of one form → 1 paid subscription |
+| `tests/Feature/Http/MemberManagementTest.php`, `tests/Unit/MemberStatusTest.php` | Member edit/status/delete: each operation for admin, cashier and guest (allowed or 403/login with no data change), CSRF, buttons and confirmations by role, edit validation (empty, bad email, too long, arrays, unique phone/email except own), 404 for missing members, editing and deactivating change no subscription or payment, inactive members blocked from create/renew but can still pay and aren't offered in the form, soft delete only, deleted members hidden from lists and counts, delete refused with active/frozen/pending subscription or unpaid dues, members with only completed history deleted with all history kept, deleted member rejected everywhere, delete re-checks on the locked row, safe message on unexpected errors |
+| `tests/Feature/Database/FinancialRecordProtectionTest.php` | All financial foreign keys are RESTRICT; the database refuses to hard delete a member with subscriptions or payments, or a subscription with payments (rows unchanged, links kept); UI delete is a soft delete that changes only `deleted_at`/`updated_at` and keeps subscriptions, invoices and payments; a soft-deleted member with history still can't be hard deleted; `forceDelete()` on members and `delete()` on payments/subscriptions are blocked; the only DELETE route is `members.destroy`; no code calls `forceDelete(` or deletes financial rows |
+| `tests/Feature/Database/PermanentRecordsTriggerTest.php` | The triggers exist; a direct `DELETE` of one row and raw `DELETE FROM` SQL (with and without `WHERE`) are refused on all three tables with the clear message, rows unchanged (including a member with no history); `TRUNCATE` refused on PostgreSQL; member soft delete, create, pay, renew, freeze/unfreeze, edit, deactivate and expiry still work |
+| `tests/Feature/Database/PreventDeletesMigrationTest.php` | The trigger migration's `down()`/`up()` only drop/create triggers (rows unchanged); the SQLite table rebuild of the foreign key migration keeps the triggers |
+| `tests/Feature/Database/RestrictDeletesMigrationTest.php` | Runs the foreign key migration's `down()`/`up()` on a database with data: rows, columns and indexes identical, only delete rules change; status CHECK constraints still reject bad values; hard deletes refused afterwards |
 | `tests/Feature/Console/ExpireSubscriptionsTest.php` | Automatic expiry: active through the whole end date, expired the day after, never earlier (checked at day boundaries), only `active` rows change, second run changes nothing, no dates or payments touched, renewal of an expired subscription, count-only log, hourly schedule with `withoutOverlapping`/`onOneServer`, `--isolated` |
 | `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals (matching `Member::unpaidAmount()` / `hasUnpaidDues()`), database pagination for all 3 tables, numbered links that keep the other tables' pages, summary statistics (including decimals and an empty database), cashier view, query count independent of row count |
 | `tests/Feature/ExampleTest.php`, `tests/Unit/ExampleTest.php` | Guest redirect to the Arabic login page; stock unit example |

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\PreventsDeletion;
 use Database\Factories\SubscriptionFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Subscription extends Model
 {
     /** @use HasFactory<SubscriptionFactory> */
-    use HasFactory;
+    use HasFactory, PreventsDeletion;
 
     protected $fillable = [
         'member_id',
@@ -31,7 +32,9 @@ class Subscription extends Model
 
     public function member(): BelongsTo
     {
-        return $this->belongsTo(Member::class);
+        // Keep showing the member on financial records even if they were
+        // soft deleted later.
+        return $this->belongsTo(Member::class)->withTrashed();
     }
 
     public function plan(): BelongsTo

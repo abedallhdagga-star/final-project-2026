@@ -7,12 +7,15 @@ use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Services\Concerns\LocksMembers;
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 class SubscriptionService
 {
+    use LocksMembers;
+
     public function createSubscription(
         Member $member,
         Plan $plan,
@@ -26,6 +29,7 @@ class SubscriptionService
                 // member are serialized and the dues check below stays valid.
                 $lockedMember = $this->lockMember($member->id);
                 $this->ensureNoDuplicateRequest($idempotencyKey);
+                $this->ensureMemberCanSubscribe($lockedMember);
 
                 if ($lockedMember->hasUnpaidDues()) {
                     throw new BusinessRuleException(
@@ -77,6 +81,7 @@ class SubscriptionService
                     ->firstOrFail();
 
                 $this->ensureNoDuplicateRequest($idempotencyKey);
+                $this->ensureMemberCanSubscribe($member);
 
                 if ($member->hasUnpaidDues()) {
                     throw new BusinessRuleException(
@@ -228,28 +233,18 @@ class SubscriptionService
     }
 
     /**
-     * Lock the member row for the rest of the current transaction, so that
-     * concurrent create/renew requests for the same member run one after
-     * the other and each one sees the previous one's invoice.
-     *
-     * PostgreSQL / MySQL: SELECT ... FOR UPDATE blocks the other request
-     * until this transaction ends.
-     *
-     * SQLite: there are no row locks and Laravel drops FOR UPDATE. On PHP
-     * 8.3 transactions also start as DEFERRED (the `transaction_mode`
-     * setting only applies on PHP 8.4+). A no-op UPDATE is therefore run
-     * first: it takes SQLite's database-wide write lock immediately, so a
-     * second request waits (busy timeout) before it reads anything, instead
-     * of reading stale data. It changes no values and does not touch
-     * updated_at.
+     * Deleted and deactivated members cannot get new subscriptions or
+     * renewals. Their existing invoices can still be paid.
      */
-    private function lockMember(int $memberId): Member
+    private function ensureMemberCanSubscribe(Member $member): void
     {
-        if (DB::connection()->getDriverName() === 'sqlite') {
-            DB::table('members')->where('id', $memberId)->update(['id' => DB::raw('id')]);
+        if ($member->trashed()) {
+            throw new BusinessRuleException('هذا المشترك محذوف.');
         }
 
-        return Member::whereKey($memberId)->lockForUpdate()->firstOrFail();
+        if (! $member->isActive()) {
+            throw new BusinessRuleException('هذا المشترك معطّل. يجب تفعيله قبل إنشاء اشتراك أو تجديده.');
+        }
     }
 
     /**

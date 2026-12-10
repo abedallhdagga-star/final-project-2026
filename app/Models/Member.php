@@ -6,11 +6,17 @@ use Database\Factories\MemberFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use LogicException;
 
 class Member extends Model
 {
     /** @use HasFactory<MemberFactory> */
-    use HasFactory;
+    use HasFactory, SoftDeletes;
+
+    public const STATUS_ACTIVE = 'active';
+
+    public const STATUS_INACTIVE = 'inactive';
 
     protected $fillable = [
         'name',
@@ -18,6 +24,19 @@ class Member extends Model
         'email',
         'status',
     ];
+
+    /**
+     * Members are only ever soft deleted. A permanent delete is a
+     * programming error and is stopped before the query runs (the
+     * database foreign keys would also refuse it while the member has
+     * subscriptions or payments).
+     */
+    protected static function booted(): void
+    {
+        static::forceDeleting(function (): never {
+            throw new LogicException('Members can only be soft deleted.');
+        });
+    }
 
     public function subscriptions(): HasMany
     {
@@ -27,6 +46,16 @@ class Member extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    public function isActive(): bool
+    {
+        return $this->status === self::STATUS_ACTIVE;
+    }
+
+    public function statusLabel(): string
+    {
+        return $this->isActive() ? 'نشط' : 'معطّل';
     }
 
     public function hasUnpaidDues(): bool

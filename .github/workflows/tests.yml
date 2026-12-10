@@ -100,5 +100,13 @@ jobs:
           php artisan key:generate
           touch /tmp/concurrency.sqlite
 
+      # MySQL with binary logging (the default) lets only SUPER users create
+      # triggers unless this is on. The app user needs it for the
+      # delete-protection triggers migration. Production MySQL needs the
+      # same setting, or that migration run by a privileged user.
+      - name: Allow trigger creation (MySQL)
+        if: matrix.db == 'mysql'
+        run: mysql -h 127.0.0.1 -P 3306 -uroot -proot -e "SET GLOBAL log_bin_trust_function_creators = 1;"
+
       - name: Run tests (including concurrency group)
         run: php artisan test

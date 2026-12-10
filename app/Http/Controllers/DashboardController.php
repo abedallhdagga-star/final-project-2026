@@ -23,23 +23,23 @@ class DashboardController extends Controller
             ->paginate(self::PER_PAGE, ['*'], 'members_page')
             ->withQueryString();
 
-        // Only the columns the "create subscription" select needs, and only
-        // for users who can see that form.
+        // Only the columns the "create subscription" select needs, only
+        // active members, and only for users who can see that form.
         $memberOptions = Gate::allows('create-subscription')
-            ? Member::query()->orderBy('name')->get(['id', 'name', 'phone'])
+            ? Member::query()->where('status', Member::STATUS_ACTIVE)->orderBy('name')->get(['id', 'name', 'phone'])
             : collect();
 
         $plans = Plan::where('is_active', true)
             ->orderBy('price')
             ->get();
 
-        $subscriptions = Subscription::with(['member:id,name', 'plan:id,name,max_freeze_days'])
+        $subscriptions = Subscription::with(['member:id,name,deleted_at', 'plan:id,name,max_freeze_days'])
             ->latest()
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE, ['*'], 'subscriptions_page')
             ->withQueryString();
 
-        $payments = Payment::with('member:id,name')
+        $payments = Payment::with('member:id,name,deleted_at')
             ->latest()
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE, ['*'], 'payments_page')

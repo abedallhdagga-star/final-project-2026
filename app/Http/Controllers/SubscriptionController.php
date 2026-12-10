@@ -8,6 +8,7 @@ use App\Models\Subscription;
 use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /**
  * Business-rule violations thrown by the service (BusinessRuleException)
@@ -23,7 +24,7 @@ class SubscriptionController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'member_id' => ['required', 'integer', 'exists:members,id'],
+            'member_id' => ['required', 'integer', Rule::exists('members', 'id')->whereNull('deleted_at')],
             'plan_id' => ['required', 'integer', 'exists:plans,id'],
             'pay_now' => ['nullable', 'boolean'],
             'payment_method' => ['nullable', 'in:cash,card,transfer'],
