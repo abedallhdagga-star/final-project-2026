@@ -60,6 +60,8 @@ class PreventDeletesMigrationTest extends TestCase
 
         // Roll back in migration order: the (empty) refunds table uses the
         // PostgreSQL trigger function that this migration's down() drops.
+        $reportIndexes = $this->migration('2026_12_10_000010_add_report_indexes.php');
+        $reportIndexes->down();
         $refunds = $this->migration('2026_12_10_000009_create_refunds_table.php');
         $refunds->down();
 
@@ -72,6 +74,7 @@ class PreventDeletesMigrationTest extends TestCase
         $this->assertSame($before, $this->rows());
 
         $refunds->up();
+        $reportIndexes->up();
     }
 
     public function test_rebuilding_tables_for_foreign_keys_keeps_the_triggers(): void

@@ -64,6 +64,7 @@
         .badge { background: var(--primary-soft); color: var(--primary-hover); padding: 2px 10px; border-radius: 999px; font-size: 12px; }
         .btn-plain { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); }
         .btn-plain:hover { background: var(--surface-muted); }
+        .topbar-link { padding: 6px 14px; border-radius: 8px; text-decoration: none; font-size: 14px; }
         .pagination { display: flex; align-items: center; gap: 10px; margin: -16px 0 28px; font-size: 14px; color: var(--text-muted); }
         .pagination a, .pagination span.disabled { padding: 5px 12px; border-radius: 8px; border: 1px solid var(--border-strong); text-decoration: none; color: var(--text); background: var(--surface); }
         .pagination span.disabled { color: var(--text-muted); opacity: .6; }
@@ -84,6 +85,9 @@
         <div class="user-box">
             <span>{{ auth()->user()->name }}</span>
             <span class="badge">{{ auth()->user()->roleLabel() }}</span>
+            @can('view-reports')
+                <a class="btn-plain topbar-link" href="{{ route('reports.index') }}">التقارير المالية</a>
+            @endcan
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
                 @csrf
                 <button class="btn-plain" type="submit">تسجيل الخروج</button>
@@ -119,10 +123,17 @@
             <div class="hint">{{ $stats['unpaid_count'] }} فاتورة</div>
         </div>
         <div class="stat">
-            <div class="label">المدفوعات المسددة</div>
+            <div class="label">إجمالي الدفعات المسددة قبل الاستردادات</div>
             <div class="value text-success">{{ number_format($stats['paid_amount'], 2) }}</div>
             <div class="hint">{{ $stats['paid_count'] }} دفعة</div>
         </div>
+        @can('view-reports')
+        <div class="stat">
+            <div class="label">صافي الإيراد</div>
+            <div class="value {{ $stats['net_cents'] < 0 ? 'text-danger' : 'text-success' }}">{{ \App\Support\Money::display($stats['net_cents']) }}</div>
+            <div class="hint">المسدد ناقص الاستردادات ({{ \App\Support\Money::display($stats['refunded_cents']) }}) · <a href="{{ route('reports.index') }}">التقارير المالية</a></div>
+        </div>
+        @endcan
     </div>
 
     <div class="grid">

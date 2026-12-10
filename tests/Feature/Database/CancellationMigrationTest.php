@@ -35,6 +35,11 @@ class CancellationMigrationTest extends TestCase
         return $this->migration('2026_12_10_000009_create_refunds_table.php');
     }
 
+    private function reportIndexes(): Migration
+    {
+        return $this->migration('2026_12_10_000010_add_report_indexes.php');
+    }
+
     /**
      * @return array<string, list<array<string, mixed>>>
      */
@@ -98,6 +103,7 @@ class CancellationMigrationTest extends TestCase
 
     public function test_up_and_down_keep_every_row_constraint_and_trigger(): void
     {
+        $this->reportIndexes()->down(); // later migration, rolled back first
         $this->refunds()->down();
         $this->cancellation()->down();
         $triggers = $this->triggerNames();
@@ -135,6 +141,7 @@ class CancellationMigrationTest extends TestCase
 
         $this->cancellation()->up();
         $this->refunds()->up();
+        $this->reportIndexes()->up();
         $this->assertSame($before, $this->rows());
     }
 

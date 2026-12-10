@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
+use App\Models\Refund;
 use App\Models\Subscription;
+use App\Support\Money;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
@@ -55,10 +57,11 @@ class DashboardController extends Controller
 
     /**
      * Totals for the summary cards, computed in SQL (COUNT / SUM with
-     * GROUP BY): two queries whatever the number of rows. The member count
-     * reuses the members paginator's COUNT query.
+     * GROUP BY): two queries whatever the number of rows, plus one for the
+     * refunds total when the user can see the reports (admins). The member
+     * count reuses the members paginator's COUNT query.
      *
-     * @return array{members: int, subscriptions: int, subscriptions_by_status: array<string, int>, unpaid_count: int, unpaid_amount: float, paid_count: int, paid_amount: float}
+     * @return array{members: int, subscriptions: int, subscriptions_by_status: array<string, int>, unpaid_count: int, unpaid_amount: float, paid_count: int, paid_amount: float, paid_cents: int, refunded_cents: int|null, net_cents: int|null}
      */
     private function statistics(int $memberCount): array
     {
@@ -70,10 +73,17 @@ class DashboardController extends Controller
             ->all();
 
         $payments = Payment::query()
-            ->selectRaw('status, COUNT(*) as count, SUM(amount) as total')
+            ->selectRaw('status, COUNT(*) as count, SUM(amount) as total, '.Money::sumCentsSql('amount').' as cents')
             ->groupBy('status')
             ->get()
             ->keyBy('status');
+
+        // Net revenue = paid total (same rows as the paid card) − every
+        // refund, in whole cents. Refunds are admin-only data.
+        $paidCents = Money::cents($payments['paid']->cents ?? 0);
+        $refundedCents = Gate::allows('view-reports')
+            ? Money::cents(Refund::query()->selectRaw(Money::sumCentsSql('amount').' as cents')->value('cents'))
+            : null;
 
         return [
             'members' => $memberCount, // the paginator already counted them
@@ -83,6 +93,9 @@ class DashboardController extends Controller
             'unpaid_amount' => round((float) ($payments['unpaid']->total ?? 0), 2),
             'paid_count' => (int) ($payments['paid']->count ?? 0),
             'paid_amount' => round((float) ($payments['paid']->total ?? 0), 2),
+            'paid_cents' => $paidCents,
+            'refunded_cents' => $refundedCents,
+            'net_cents' => $refundedCents === null ? null : $paidCents - $refundedCents,
         ];
     }
 }

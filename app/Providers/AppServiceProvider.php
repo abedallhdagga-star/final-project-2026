@@ -53,5 +53,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('cancel-invoice', $staff); // unpaid invoices only
         Gate::define('cancel-subscription', $admin);
         Gate::define('refund-payment', $admin);
+        Gate::define('view-reports', $admin); // financial reports page (read only)
+        Gate::define('export-reports', $admin); // CSV download of the same reports
     }
 }
