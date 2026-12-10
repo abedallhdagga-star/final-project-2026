@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create('subscriptions', function (Blueprint $table) {
             $table->id();
-          $table->foreignId('member_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('member_id')->constrained()->cascadeOnDelete();
             $table->foreignId('plan_id')->constrained()->restrictOnDelete();
             $table->date('starts_at');
             $table->date('ends_at');
@@ -23,7 +23,7 @@ return new class extends Migration
             $table->timestamps();
 
             $table->index(['member_id', 'status']);
-            
+
         });
     }
 

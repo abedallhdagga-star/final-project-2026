@@ -15,43 +15,41 @@ class WorkspaceSeeder extends Seeder
     {
         $today = Carbon::today();
 
-
         $dailyPlan = Plan::updateOrCreate(
-           ['duration_days' => 1], 
-    [
-        'name'            => 'باقة يومية',
-         'price'           => 15.00,
-        'max_freeze_days' => 0,
-        'is_active'       => true,
-    ]
+            ['duration_days' => 1],
+            [
+                'name' => 'باقة يومية',
+                'price' => 15.00,
+                'max_freeze_days' => 0,
+                'is_active' => true,
+            ]
         );
 
         $weeklyPlan = Plan::updateOrCreate(
-    ['duration_days' => 7], 
-    [
-        'name'            => 'باقة أسبوعية',
-        'price'           => 30.00,
-        'max_freeze_days' => 2,
-        'is_active'       => true,
-    ]
+            ['duration_days' => 7],
+            [
+                'name' => 'باقة أسبوعية',
+                'price' => 30.00,
+                'max_freeze_days' => 2,
+                'is_active' => true,
+            ]
         );
 
         $monthlyPlan = Plan::updateOrCreate(
-          ['duration_days' => 30], 
-    [
-        'name'            => 'باقة شهرية',
-        'price'           => 45.00,
-        'max_freeze_days' => 7,
-        'is_active'       => true,
-    ]
+            ['duration_days' => 30],
+            [
+                'name' => 'باقة شهرية',
+                'price' => 45.00,
+                'max_freeze_days' => 7,
+                'is_active' => true,
+            ]
         );
-
 
         $activeMember = Member::updateOrCreate(
             ['email' => 'ahmed.workspace@example.com'],
             [
-                'name'   => 'أحمد محمود',
-                'phone'  => '0591112233',
+                'name' => 'أحمد محمود',
+                'phone' => '0591112233',
                 'status' => 'active',
             ]
         );
@@ -59,37 +57,36 @@ class WorkspaceSeeder extends Seeder
         $activeSub = Subscription::updateOrCreate(
             [
                 'member_id' => $activeMember->id,
-                'plan_id'   => $monthlyPlan->id,
+                'plan_id' => $monthlyPlan->id,
             ],
             [
-                'starts_at'        => $today->copy()->subDays(10),
-                'ends_at'          => $today->copy()->addDays(20),
-                'status'           => 'active',
-                'frozen_at'        => null,
+                'starts_at' => $today->copy()->subDays(10),
+                'ends_at' => $today->copy()->addDays(20),
+                'status' => 'active',
+                'frozen_at' => null,
                 'frozen_days_used' => 0,
             ]
         );
 
         Payment::updateOrCreate(
             [
-                'member_id'       => $activeMember->id,
+                'member_id' => $activeMember->id,
                 'subscription_id' => $activeSub->id,
-                'notes'           => 'سداد الباقة الشهرية',
+                'notes' => 'سداد الباقة الشهرية',
             ],
             [
-                'amount'         => $monthlyPlan->price,
-                'status'         => 'paid',
+                'amount' => $monthlyPlan->price,
+                'status' => 'paid',
                 'payment_method' => 'cash',
-                'paid_at'        => $today->copy()->subDays(10),
+                'paid_at' => $today->copy()->subDays(10),
             ]
         );
-
 
         $debtorMember = Member::updateOrCreate(
             ['email' => 'sara.workspace@example.com'],
             [
-                'name'   => 'سارة حسن',
-                'phone'  => '0594445566',
+                'name' => 'سارة حسن',
+                'phone' => '0594445566',
                 'status' => 'active',
             ]
         );
@@ -97,37 +94,36 @@ class WorkspaceSeeder extends Seeder
         $debtorSub = Subscription::updateOrCreate(
             [
                 'member_id' => $debtorMember->id,
-                'plan_id'   => $weeklyPlan->id,
+                'plan_id' => $weeklyPlan->id,
             ],
             [
-                'starts_at'        => $today->copy()->subDays(10),
-                'ends_at'          => $today->copy()->subDays(3),
-                'status'           => 'expired',
-                'frozen_at'        => null,
+                'starts_at' => $today->copy()->subDays(10),
+                'ends_at' => $today->copy()->subDays(3),
+                'status' => 'expired',
+                'frozen_at' => null,
                 'frozen_days_used' => 0,
             ]
         );
 
         Payment::updateOrCreate(
             [
-                'member_id'       => $debtorMember->id,
+                'member_id' => $debtorMember->id,
                 'subscription_id' => $debtorSub->id,
-                'notes'           => 'مستحق سابق غير مسدد - الباقة الأسبوعية',
+                'notes' => 'مستحق سابق غير مسدد - الباقة الأسبوعية',
             ],
             [
-                'amount'         => $weeklyPlan->price,
-                'status'         => 'unpaid',
+                'amount' => $weeklyPlan->price,
+                'status' => 'unpaid',
                 'payment_method' => null,
-                'paid_at'        => null,
+                'paid_at' => null,
             ]
         );
-
 
         Member::updateOrCreate(
             ['email' => 'khaled.workspace@example.com'],
             [
-                'name'   => 'خالد عمر',
-                'phone'  => '0597778899',
+                'name' => 'خالد عمر',
+                'phone' => '0597778899',
                 'status' => 'active',
             ]
         );
