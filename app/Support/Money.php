@@ -52,6 +52,22 @@ final class Money
         return (int) explode('.', $value)[0];
     }
 
+    /**
+     * Whole cents from a stored or validated decimal string with at most
+     * two decimals ("45.00", "0.5", "12"), without a float.
+     */
+    public static function parseCents(string $amount): int
+    {
+        $amount = trim($amount);
+        if (! preg_match('/^(-?)(\d+)(?:\.(\d{1,2}))?$/', $amount, $m)) {
+            throw new InvalidArgumentException("Unexpected amount {$amount}.");
+        }
+
+        $cents = ((int) $m[2]) * 100 + (int) str_pad($m[3] ?? '', 2, '0');
+
+        return $m[1] === '-' ? -$cents : $cents;
+    }
+
     /** Cents as a plain decimal string, e.g. -1250 => "-12.50". */
     public static function format(int $cents): string
     {
