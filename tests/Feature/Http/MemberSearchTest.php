@@ -149,25 +149,53 @@ class MemberSearchTest extends TestCase
 
     public function test_digits_also_find_the_exact_membership_number_and_exact_matches_come_first(): void
     {
-        // Ids 1..3 are taken so the next one is predictable on every driver.
-        $members = Member::factory()->count(3)->create();
-        $byPhone = $this->member('ي آخر الأبجدية', '0590000123');
-        $contains = $this->member('ا أول الأبجدية', '0591230000');
+        // Every phone in this test is fixed: random factory phones could
+        // contain the searched digits and make the result depend on luck.
+        // The fillers' phones are made of 0, 5 and 7 only and have no run
+        // of 5 zeros, so they contain none of the strings searched below.
+        $fillers = Member::factory()->count(3)->sequence(
+            ['phone' => '0577777771'],
+            ['phone' => '0577777772'],
+            ['phone' => '0577777773'],
+        )->create();
+        $byPhone = $this->member('ي آخر الأبجدية', '0500000001');
+        $contains = $this->member('ا أول الأبجدية', '0500000002');
 
-        $found = $this->foundIds($this->search(['q' => (string) $members[1]->id.'00000']));
-        $this->assertSame([], $found);
+        // A digit search also matches a member whose id equals the digits,
+        // and ids depend on the driver (PostgreSQL sequences are not reset
+        // between tests). So the searched part is chosen once the ids are
+        // known: one that is no member's id.
+        $ids = Member::pluck('id')->all();
+        $part = collect(['123', '456', '689', '864'])->first(fn (string $p) => ! in_array((int) $p, $ids, true));
+        $exactPhone = '0590000'.$part;
+        $this->assertNotContains((int) $exactPhone, $ids);
+        $byPhone->update(['phone' => $exactPhone]);
+        $contains->update(['phone' => '059'.$part.'0000']);
 
-        // "0590000123": exact phone of $byPhone (first, despite its name),
-        // no other phone contains it.
-        $this->assertSame([$byPhone->id], $this->foundIds($this->search(['q' => '0590000123'])));
+        // Ids followed by 5 zeros: no phone here has 5 zeros in a row, and
+        // no member has that id.
+        $this->assertSame([], $this->foundIds($this->search(['q' => (string) $fillers[1]->id.'00000'])));
 
-        // "123": both phones contain it; neither is exact, so by name.
-        $this->assertSame([$contains->id, $byPhone->id], $this->foundIds($this->search(['q' => '123'])));
+        // The exact phone of $byPhone: first, despite its name; no other
+        // phone contains it.
+        $this->assertSame([$byPhone->id], $this->foundIds($this->search(['q' => $exactPhone])));
 
-        // A member whose id equals the digits is listed first.
-        $target = Member::factory()->create(['name' => 'ي ي', 'phone' => '0500000000']);
+        // Both phones contain the part and neither is exact, so by name.
+        $this->assertSame([$contains->id, $byPhone->id], $this->foundIds($this->search(['q' => $part])));
+    }
+
+    public function test_a_member_whose_id_equals_the_digits_is_listed_first(): void
+    {
+        // Only these two members exist in this test, whatever the id is.
+        $target = $this->member('ي ي', '0500000000');
         $digits = str_pad((string) $target->id, 3, '0', STR_PAD_LEFT);
+
+        // The target's phone uses a digit that is not in $digits, so it can
+        // only be found by its id; $other contains $digits in its phone.
+        $unused = collect(range(0, 9))->map(fn (int $d) => (string) $d)->first(fn (string $d) => ! str_contains($digits, $d));
+        $target->update(['phone' => str_repeat($unused, 10)]);
         $other = $this->member('ا ا', '05'.$digits.'99999');
+
         $this->assertSame([$target->id, $other->id], $this->foundIds($this->search(['q' => $digits])));
     }
 
