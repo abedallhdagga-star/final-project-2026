@@ -105,9 +105,17 @@ return [
     |
     */
 
-    'locale' => env('APP_LOCALE', 'en'),
+    // Arabic (RTL) is the default interface language, and the fallback
+    // when a key is missing in another language. App\Support\Locale reads
+    // supported_locales; the SetLocale middleware picks each request's
+    // language from it (account, then session, then this default).
+    'locale' => env('APP_LOCALE', 'ar'),
 
-    'fallback_locale' => env('APP_FALLBACK_LOCALE', 'en'),
+    'fallback_locale' => env('APP_FALLBACK_LOCALE', 'ar'),
+
+    // Interface languages the app supports, the only values the locale may
+    // take. Right-to-left ones are listed in App\Support\Locale::RTL.
+    'supported_locales' => ['ar', 'en'],
 
     'faker_locale' => env('APP_FAKER_LOCALE', 'en_US'),
 
