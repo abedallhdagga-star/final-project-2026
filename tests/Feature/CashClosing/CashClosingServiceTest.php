@@ -286,6 +286,60 @@ class CashClosingServiceTest extends TestCase
         $this->assertSame('3.00', $this->close($other, counted: '3', by: $this->admin)->cash_paid);
     }
 
+    /**
+     * The acting account as the request loaded it, then changed in the
+     * database (by another admin) before the service runs: the service must
+     * re-read it on the locked row and refuse.
+     */
+    private function staleAfter(User $user, array $change): User
+    {
+        $stale = User::findOrFail($user->id);
+        DB::table('users')->where('id', $user->id)->update($change);
+
+        return $stale;
+    }
+
+    public function test_the_closer_is_rechecked_inside_the_transaction(): void
+    {
+        $this->paid($this->cashier, '12.00');
+        $otherAdmin = User::factory()->admin()->create();
+
+        // The owner closing their own drawer, deactivated meanwhile.
+        $this->assertRefused('لم تعد تملك صلاحية إغلاق الصندوق، فحسابك معطّل.', fn () => $this->close($this->cashier, by: $this->staleAfter($this->cashier, ['is_active' => false])));
+        DB::table('users')->where('id', $this->cashier->id)->update(['is_active' => true]);
+
+        // An admin closing for someone else, demoted or deactivated meanwhile.
+        $this->assertRefused('لم تعد تملك صلاحية إغلاق صندوق موظف آخر.', fn () => $this->close($this->cashier, by: $this->staleAfter($otherAdmin, ['role' => 'cashier'])));
+        DB::table('users')->where('id', $otherAdmin->id)->update(['role' => 'admin']);
+        $this->assertRefused('لم تعد تملك صلاحية إغلاق الصندوق، فحسابك معطّل.', fn () => $this->close($this->cashier, by: $this->staleAfter($otherAdmin, ['is_active' => false])));
+
+        $this->assertSame(0, CashClosing::count());
+
+        // A demoted admin may still close their own drawer (cashiers can).
+        $this->assertSame($this->admin->id, $this->close($this->admin, by: $this->staleAfter($this->admin, ['role' => 'cashier']))->closed_by);
+        DB::table('users')->where('id', $this->admin->id)->update(['role' => 'admin']);
+
+        // And an active admin still closes a drawer whose owner was deactivated meanwhile.
+        $owner = $this->staleAfter($this->cashier, ['is_active' => false]);
+        $this->assertSame('12.00', $this->close($owner, counted: '12', by: $this->admin)->cash_paid);
+    }
+
+    public function test_the_approver_and_the_corrector_are_rechecked_inside_the_transaction(): void
+    {
+        $closing = $this->close($this->cashier);
+        $otherAdmin = User::factory()->admin()->create();
+
+        foreach ([['is_active' => false], ['role' => 'cashier']] as $change) {
+            $this->assertRefused('لم تعد تملك صلاحية اعتماد الإغلاق.', fn () => $this->service->approve($closing, $this->staleAfter($otherAdmin, $change)));
+            DB::table('users')->where('id', $otherAdmin->id)->update(['is_active' => true, 'role' => 'admin']);
+
+            $this->assertRefused('لم تعد تملك صلاحية إضافة قيد تصحيح.', fn () => $this->service->addAdjustment($closing, $this->staleAfter($otherAdmin, $change), '1.00', 'سبب'));
+            DB::table('users')->where('id', $otherAdmin->id)->update(['is_active' => true, 'role' => 'admin']);
+        }
+
+        $this->assertSame([CashClosing::STATUS_SUBMITTED, null, 0], [$closing->fresh()->status, $closing->fresh()->approved_by, CashClosingAdjustment::count()]);
+    }
+
     // ---- Approval, corrections and protection ----------------------------
 
     public function test_approval_happens_once_and_corrections_are_separate_rows(): void

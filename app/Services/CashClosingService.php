@@ -149,7 +149,12 @@ class CashClosingService
                 // on both rows for its foreign keys anyway; taking them in a
                 // different order than a concurrent deactivation could
                 // deadlock. Shared locks never block recording a payment.
-                User::whereIn('id', array_unique([$owner->id, $by->id]))->orderBy('id')->sharedLock()->get(['id']);
+                // The closer is re-read here, on the locked row: an account
+                // deactivated or demoted since the request started can no
+                // longer close. The owner's own state is not checked when an
+                // admin closes on their behalf (a deactivated staff member's
+                // drawer must still be closable).
+                $this->ensureCloser($this->lockUsers([$owner->id, $by->id])->get($by->id), $owner);
 
                 if ($idempotencyKey !== null && CashClosing::where('idempotency_key', $idempotencyKey)->exists()) {
                     throw new BusinessRuleException('تمت معالجة هذا الطلب مسبقاً.');
@@ -263,6 +268,7 @@ class CashClosingService
 
         return DB::transaction(function () use ($closing, $by) {
             $locked = $this->lockClosing($closing->id);
+            $this->ensureActiveAdmin($this->lockUsers([$by->id])->get($by->id), 'لم تعد تملك صلاحية اعتماد الإغلاق.');
 
             if ($locked->isApproved()) {
                 throw new BusinessRuleException('هذا الإغلاق معتمد بالفعل.');
@@ -298,6 +304,7 @@ class CashClosingService
 
         return DB::transaction(function () use ($closing, $by, $cents, $reason) {
             $locked = $this->lockClosing($closing->id);
+            $this->ensureActiveAdmin($this->lockUsers([$by->id])->get($by->id), 'لم تعد تملك صلاحية إضافة قيد تصحيح.');
 
             $adjustment = new CashClosingAdjustment;
             $adjustment->cash_closing_id = $locked->id;
@@ -447,6 +454,47 @@ class CashClosingService
         $last = CashClosing::where('user_id', $ownerId)->orderByDesc('business_date')->first(['business_date']);
 
         return $last?->business_date->format('Y-m-d');
+    }
+
+    /**
+     * Shared locks on these users rows, in id order like StaffService's
+     * FOR UPDATE locks, read from the locked rows (a locking read sees the
+     * latest committed state, also under MySQL's REPEATABLE READ). A
+     * concurrent deactivation or role change waits until this transaction
+     * commits, or has committed and is seen here.
+     *
+     * @param  list<int>  $ids
+     * @return Collection<int, User> keyed by id
+     */
+    private function lockUsers(array $ids): Collection
+    {
+        return User::whereIn('id', array_values(array_unique($ids)))->orderBy('id')
+            ->sharedLock()->get(['id', 'role', 'is_active'])->keyBy('id');
+    }
+
+    /** The closer, re-read on its locked row, may still close $owner's drawer. */
+    private function ensureCloser(?User $closer, User $owner): void
+    {
+        if ($closer === null || ! $closer->isActive()) {
+            throw new BusinessRuleException('لم تعد تملك صلاحية إغلاق الصندوق، فحسابك معطّل.');
+        }
+        if ($closer->id === $owner->id) {
+            if (! in_array($closer->role, User::ROLES, true)) {
+                throw new BusinessRuleException('لم تعد تملك صلاحية إغلاق الصندوق.');
+            }
+
+            return;
+        }
+        if (! $closer->isAdmin()) {
+            throw new BusinessRuleException('لم تعد تملك صلاحية إغلاق صندوق موظف آخر.');
+        }
+    }
+
+    private function ensureActiveAdmin(?User $actor, string $message): void
+    {
+        if ($actor === null || ! $actor->isActive() || ! $actor->isAdmin()) {
+            throw new BusinessRuleException($message);
+        }
     }
 
     private function lockClosing(int $id): CashClosing

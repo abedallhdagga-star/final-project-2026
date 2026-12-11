@@ -73,9 +73,18 @@ class RefundService
                 // inserting the refund takes shared locks on both users rows
                 // for its foreign keys anyway, and taking them in a different
                 // order than a concurrent deactivation could deadlock.
-                $drawer = User::whereIn('id', array_unique([$user->id, $refundedFrom->id]))
-                    ->orderBy('id')->sharedLock()->get()
-                    ->firstWhere('id', $refundedFrom->id);
+                $users = User::whereIn('id', array_values(array_unique([$user->id, $refundedFrom->id])))
+                    ->orderBy('id')->sharedLock()->get();
+
+                // The refunding admin is re-read on the locked row too: an
+                // account deactivated or demoted since the request started
+                // can no longer refund.
+                $actor = $users->firstWhere('id', $user->id);
+                if ($actor === null || ! $actor->isActive() || ! $actor->isAdmin()) {
+                    throw new BusinessRuleException('لم تعد تملك صلاحية استرداد الدفعات.');
+                }
+
+                $drawer = $users->firstWhere('id', $refundedFrom->id);
                 if ($drawer === null || ! $drawer->isActive() || ! in_array($drawer->role, User::ROLES, true)) {
                     throw new BusinessRuleException('الموظف المحدد كمصدر للمبلغ غير موجود أو حسابه معطّل.');
                 }

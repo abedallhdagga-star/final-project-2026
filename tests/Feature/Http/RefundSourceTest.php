@@ -10,6 +10,7 @@ use App\Services\CashClosingService;
 use App\Services\RefundService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -114,6 +115,29 @@ class RefundSourceTest extends TestCase
             } catch (BusinessRuleException $e) {
                 $this->assertSame($message, $e->getMessage());
             }
+        }
+
+        $this->assertSame(0, Refund::count());
+    }
+
+    public function test_the_service_rechecks_the_refunding_admin_inside_the_transaction(): void
+    {
+        $service = app(RefundService::class);
+
+        // The admin as the request loaded them, then deactivated or demoted
+        // (by another admin) before the refund runs.
+        foreach ([['is_active' => false], ['role' => 'cashier']] as $change) {
+            $stale = User::findOrFail($this->admin->id);
+            DB::table('users')->where('id', $this->admin->id)->update($change);
+
+            try {
+                $service->refund($this->payment, $stale, '10', 'سبب', $this->cashier, 'cash');
+                $this->fail('A refund was recorded by an account that lost the right.');
+            } catch (BusinessRuleException $e) {
+                $this->assertSame('لم تعد تملك صلاحية استرداد الدفعات.', $e->getMessage());
+            }
+
+            DB::table('users')->where('id', $this->admin->id)->update(['is_active' => true, 'role' => 'admin']);
         }
 
         $this->assertSame(0, Refund::count());

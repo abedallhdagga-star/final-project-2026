@@ -15,7 +15,11 @@ use Illuminate\Support\Facades\Schema;
  *   cash_closing_items        every payment and refund counted by a closing.
  *                             payment_id and refund_id are each UNIQUE, so the
  *                             database itself refuses to count an operation in
- *                             two closings.
+ *                             two closings. A CHECK constraint
+ *                             (cash_closing_items_kind_link_check) makes every
+ *                             row link exactly the operation its kind names: a
+ *                             payment item has payment_id and no refund_id, a
+ *                             refund item the reverse.
  *   cash_closing_adjustments  corrections added later by an admin with a
  *                             reason; a closing itself is never changed.
  *
@@ -30,6 +34,11 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     private const TABLES = ['cash_closing_adjustments', 'cash_closing_items', 'cash_closings'];
+
+    private const KIND_CHECK = 'cash_closing_items_kind_link_check';
+
+    private const KIND_CHECK_SQL = "(kind = 'payment' AND payment_id IS NOT NULL AND refund_id IS NULL)"
+        ." OR (kind = 'refund' AND refund_id IS NOT NULL AND payment_id IS NULL)";
 
     public function up(): void
     {
@@ -73,6 +82,7 @@ return new class extends Migration
             $table->boolean('is_late')->default(false);
             $table->timestamps();
         });
+        $this->addKindCheck();
 
         Schema::create('cash_closing_adjustments', function (Blueprint $table) {
             $table->id();
@@ -98,6 +108,34 @@ return new class extends Migration
                     "CREATE TRIGGER prevent_delete_{$table} BEFORE DELETE ON `{$table}` FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '{$message}'"
                 ),
             };
+        }
+    }
+
+    /**
+     * PostgreSQL and MySQL (8.0.16+ enforces CHECK) add the constraint with
+     * ALTER TABLE. SQLite can only declare a CHECK in CREATE TABLE, so the
+     * table, just created and still empty (no triggers yet, nothing refers
+     * to it), is created again from its own CREATE text with the constraint
+     * appended, and its indexes are recreated from their own SQL.
+     */
+    private function addKindCheck(): void
+    {
+        $check = 'CONSTRAINT '.self::KIND_CHECK.' CHECK ('.self::KIND_CHECK_SQL.')';
+
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            DB::statement('ALTER TABLE cash_closing_items ADD '.$check);
+
+            return;
+        }
+
+        $create = DB::scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cash_closing_items'");
+        $indexes = DB::table('sqlite_master')->where('type', 'index')->where('tbl_name', 'cash_closing_items')
+            ->whereNotNull('sql')->pluck('sql');
+
+        Schema::drop('cash_closing_items');
+        DB::statement(preg_replace('/\)\s*$/', ", {$check})", $create, 1));
+        foreach ($indexes as $index) {
+            DB::statement($index);
         }
     }
 
