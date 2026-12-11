@@ -17,7 +17,8 @@ use Tests\TestCase;
 /**
  * Financial report figures: cash basis (paid_at), refunds by refunded_at
  * on the original payment's plan and method, cancelled invoices apart,
- * two unpaid figures, anomalies excluded, Cairo days with DST, cents.
+ * two unpaid figures, anomalies excluded, Cairo and Palestine days with
+ * DST, cents.
  * All times below are the UTC values stored in the database.
  */
 class FinancialReportServiceTest extends TestCase
@@ -31,7 +32,7 @@ class FinancialReportServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['app.report_timezone' => 'Africa/Cairo']);
+        config(['app.business_timezone' => 'Africa/Cairo']);
         $this->member = Member::factory()->create();
         $this->admin = User::factory()->admin()->create();
     }
@@ -139,6 +140,66 @@ class FinancialReportServiceTest extends TestCase
 
     public function test_hourly_folding_matches_converting_every_row_for_the_whole_dst_year(): void
     {
+        $this->assertFoldingMatchesEveryRow('Africa/Cairo');
+    }
+
+    public function test_hourly_folding_matches_converting_every_row_for_the_whole_dst_year_in_palestine(): void
+    {
+        config(['app.business_timezone' => 'Asia/Hebron']);
+
+        $this->assertFoldingMatchesEveryRow('Asia/Hebron');
+    }
+
+    public function test_palestine_spring_dst_day_has_23_hours(): void
+    {
+        config(['app.business_timezone' => 'Asia/Hebron']);
+
+        // Palestine moves from +2 to +3 at 2026-03-28 00:00 UTC (02:00 local
+        // becomes 03:00): local 28 March is UTC [03-27 22:00, 03-28 21:00).
+        $this->paid('2026-03-27 21:59:59', '1.00'); // 27 Mar 23:59:59 (+2)
+        $this->paid('2026-03-27 22:00:00', '2.00'); // 28 Mar 00:00 (+2)
+        $this->paid('2026-03-28 00:00:00', '4.00'); // 28 Mar 03:00 (+3), right after the jump
+        $this->paid('2026-03-28 20:59:59', '8.00'); // 28 Mar 23:59:59 (+3)
+        $this->paid('2026-03-28 21:00:00', '16.00'); // 29 Mar 00:00 (+3)
+
+        $report = $this->service()->report('2026-03-27', '2026-03-29', 'day');
+
+        $this->assertSame(100, $report['periods']['2026-03-27']['paid_cents']);
+        $this->assertSame(1400, $report['periods']['2026-03-28']['paid_cents']);
+        $this->assertSame(3, $report['periods']['2026-03-28']['paid_count']);
+        $this->assertSame(1600, $report['periods']['2026-03-29']['paid_cents']);
+        $this->assertSame('Asia/Hebron', $report['timezone']);
+
+        $day = $this->service()->report('2026-03-28', '2026-03-28', 'day');
+        $this->assertSame(['2026-03-27 22:00:00', '2026-03-28 21:00:00'], [$day['utc_start'], $day['utc_end']]);
+    }
+
+    public function test_palestine_autumn_dst_day_has_25_hours(): void
+    {
+        config(['app.business_timezone' => 'Asia/Hebron']);
+
+        // Palestine moves back from +3 to +2 at 2026-10-23 23:00 UTC (02:00
+        // local becomes 01:00): local 24 October is UTC [10-23 21:00, 10-24 22:00).
+        $this->paid('2026-10-23 20:59:59', '1.00'); // 23 Oct 23:59:59 (+3)
+        $this->paid('2026-10-23 21:00:00', '2.00'); // 24 Oct 00:00 (+3)
+        $this->paid('2026-10-23 22:30:00', '4.00'); // 24 Oct 01:30 (+3)
+        $this->paid('2026-10-23 23:30:00', '8.00'); // 24 Oct 01:30 (+2), the repeated hour
+        $this->paid('2026-10-24 21:59:59', '16.00'); // 24 Oct 23:59:59 (+2)
+        $this->paid('2026-10-24 22:00:00', '32.00'); // 25 Oct 00:00 (+2)
+
+        $report = $this->service()->report('2026-10-23', '2026-10-25', 'day');
+
+        $this->assertSame(100, $report['periods']['2026-10-23']['paid_cents']);
+        $this->assertSame(3000, $report['periods']['2026-10-24']['paid_cents']);
+        $this->assertSame(4, $report['periods']['2026-10-24']['paid_count']);
+        $this->assertSame(3200, $report['periods']['2026-10-25']['paid_cents']);
+
+        $day = $this->service()->report('2026-10-24', '2026-10-24', 'day');
+        $this->assertSame(['2026-10-23 21:00:00', '2026-10-24 22:00:00'], [$day['utc_start'], $day['utc_end']]);
+    }
+
+    private function assertFoldingMatchesEveryRow(string $zone): void
+    {
         // A row every 5h37m through 2026 (crossing both DST changes, every
         // hour of the day), checked against converting each row in PHP.
         $expected = [];
@@ -150,7 +211,7 @@ class FinancialReportServiceTest extends TestCase
             $rows[] = ['member_id' => $this->member->id, 'status' => 'paid', 'payment_method' => 'cash',
                 'amount' => sprintf('%d.%02d', intdiv($cents, 100), $cents % 100), 'paid_at' => $at->format('Y-m-d H:i:s'),
                 'created_at' => $at->format('Y-m-d H:i:s'), 'updated_at' => $at->format('Y-m-d H:i:s')];
-            $local = $at->setTimezone('Africa/Cairo')->format('Y-m-d');
+            $local = $at->setTimezone($zone)->format('Y-m-d');
             if ($local >= '2026-01-01' && $local <= '2026-12-31') {
                 $expected[$local] = ($expected[$local] ?? 0) + $cents;
             }

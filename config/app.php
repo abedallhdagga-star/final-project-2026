@@ -67,11 +67,17 @@ return [
 
     'timezone' => 'UTC',
 
-    // Time zone of the financial reports' days, months and years. Data is
-    // still stored in UTC; only report periods and displayed times use it.
-    'report_timezone' => env('APP_REPORT_TIMEZONE', 'Africa/Cairo'),
+    // The club's local time zone (Palestine, with its daylight saving time).
+    // It decides the business day everywhere: subscription start, end,
+    // freeze and expiry dates, financial report periods, the daily cash
+    // closing, and displayed times. Data is still stored in UTC (the
+    // 'timezone' above stays UTC); see App\Support\BusinessDay.
+    // APP_REPORT_TIMEZONE is the old name of this setting (reports and cash
+    // closing only); it is still read when APP_BUSINESS_TIMEZONE is unset,
+    // so an existing .env keeps the zone it chose.
+    'business_timezone' => env('APP_BUSINESS_TIMEZONE', env('APP_REPORT_TIMEZONE', 'Asia/Hebron')),
 
-    // First business day (Y-m-d, in report_timezone) of the daily cash
+    // First business day (Y-m-d, in business_timezone) of the daily cash
     // closing. Payments and refunds before it are never counted by any
     // closing. Closing is refused until it is set.
     'cash_closing_start_date' => env('CASH_CLOSING_START_DATE'),

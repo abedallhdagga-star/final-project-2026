@@ -12,14 +12,13 @@
 @use('App\Models\Payment')
 @use('App\Models\Subscription')
 @use('App\Services\CashClosingService')
-@use('App\Services\FinancialReportService')
+@use('App\Support\BusinessDay')
 @use('App\Services\MemberProfileService')
 @use('App\Support\Money')
-@use('Illuminate\Support\Carbon')
 @php
     // Times are stored in UTC and shown in the business time zone.
     $local = fn ($moment) => $moment === null ? null
-        : Carbon::parse($moment, 'UTC')->setTimezone(FinancialReportService::timezone())->format('Y-m-d H:i');
+        : BusinessDay::local($moment)->format('Y-m-d H:i');
     // A single stored decimal(10,2) amount, rounded to its cent (as elsewhere).
     $money = fn ($amount) => Money::display(CashClosingService::toCents((string) $amount));
     $actor = fn ($name) => $name ?? 'غير مسجّل';

@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Models\Member;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Support\BusinessDay;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Carbon;
 
@@ -23,8 +24,8 @@ class SubscriptionFactory extends Factory
         return [
             'member_id' => Member::factory(),
             'plan_id' => Plan::factory(),
-            'starts_at' => Carbon::today(),
-            'ends_at' => Carbon::today()->addDays(30),
+            'starts_at' => BusinessDay::today(),
+            'ends_at' => BusinessDay::today()->addDays(30),
             'status' => 'active',
             'frozen_at' => null,
             'frozen_days_used' => 0,
@@ -42,15 +43,15 @@ class SubscriptionFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'status' => 'frozen',
-            'frozen_at' => $frozenAt ?? Carbon::today(),
+            'frozen_at' => $frozenAt ?? BusinessDay::today(),
         ]);
     }
 
     public function expired(): static
     {
         return $this->state(fn (array $attributes) => [
-            'starts_at' => Carbon::today()->subDays(40),
-            'ends_at' => Carbon::today()->subDays(10),
+            'starts_at' => BusinessDay::today()->subDays(40),
+            'ends_at' => BusinessDay::today()->subDays(10),
             'status' => 'expired',
         ]);
     }

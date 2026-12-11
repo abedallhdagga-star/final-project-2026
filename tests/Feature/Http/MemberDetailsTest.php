@@ -154,7 +154,7 @@ class MemberDetailsTest extends TestCase
             ->assertSee('ليلى حسن')
             ->assertSee('محذوف')
             ->assertSee('تاريخ الحذف')
-            ->assertSee('2026-12-10 12:00') // 10:00 UTC in Africa/Cairo
+            ->assertSee('2026-12-10 12:00') // 10:00 UTC in Palestine (+2)
             ->assertDontSee('name="_method"', false)
             ->assertDontSee(route('members.update', $this->member).'"', false);
 

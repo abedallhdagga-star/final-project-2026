@@ -6,14 +6,14 @@ use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
-use Carbon\Carbon;
+use App\Support\BusinessDay;
 use Illuminate\Database\Seeder;
 
 class WorkspaceSeeder extends Seeder
 {
     public function run(): void
     {
-        $today = Carbon::today();
+        $today = BusinessDay::today();
 
         $dailyPlan = Plan::updateOrCreate(
             ['duration_days' => 1],

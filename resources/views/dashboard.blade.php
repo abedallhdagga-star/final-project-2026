@@ -539,7 +539,7 @@
                             </details>
                             @endcan
                         @elseif($payment->status === 'paid')
-                            مدفوع ({{ $payment->paid_at?->toDateString() }})
+                            مدفوع ({{ $payment->paid_at ? \App\Support\BusinessDay::dateOf($payment->paid_at) : '' }})
 
                             @can('refund-payment')
                             <details class="row-edit">

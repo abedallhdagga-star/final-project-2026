@@ -19,8 +19,8 @@ use Tests\TestCase;
 
 /**
  * Daily cash closing: what each drawer holds, how days are closed, and that
- * closings are permanent. Times are stored in UTC; business days are Cairo
- * days (UTC+2 in December).
+ * closings are permanent. Times are stored in UTC; business days are
+ * Palestine days (Asia/Hebron, UTC+2 in December).
  */
 class CashClosingServiceTest extends TestCase
 {
@@ -36,8 +36,8 @@ class CashClosingServiceTest extends TestCase
     {
         parent::setUp();
 
-        config(['app.cash_closing_start_date' => '2026-12-01']);
-        $this->travelTo(Carbon::parse('2026-12-10 10:00:00')); // 12:00 in Cairo
+        config(['app.business_timezone' => 'Asia/Hebron', 'app.cash_closing_start_date' => '2026-12-01']);
+        $this->travelTo(Carbon::parse('2026-12-10 10:00:00')); // 12:00 in Palestine
         $this->service = app(CashClosingService::class);
         $this->admin = User::factory()->admin()->create(['name' => 'المدير']);
         $this->cashier = User::factory()->cashier()->create(['name' => 'الكاشير']);
@@ -159,28 +159,28 @@ class CashClosingServiceTest extends TestCase
 
     // ---- Business days and time zones -----------------------------------
 
-    public function test_a_business_day_is_a_cairo_day_not_a_utc_day(): void
+    public function test_a_business_day_is_a_palestine_day_not_a_utc_day(): void
     {
-        $this->travelTo(Carbon::parse('2026-12-10 23:00:00')); // 11 Dec 01:00 in Cairo
-        $before = $this->paid($this->cashier, '1.00', paidAtUtc: '2026-12-09 21:59:59'); // 9 Dec 23:59:59 Cairo
-        $nineth = $this->paid($this->cashier, '2.00', paidAtUtc: '2026-12-09 22:00:00'); // 10 Dec 00:00 Cairo
-        $tenth = $this->paid($this->cashier, '4.00', paidAtUtc: '2026-12-10 21:59:59'); // 10 Dec 23:59:59 Cairo
-        $eleventh = $this->paid($this->cashier, '8.00', paidAtUtc: '2026-12-10 22:00:00'); // 11 Dec 00:00 Cairo
+        $this->travelTo(Carbon::parse('2026-12-10 23:00:00')); // 11 Dec 01:00 in Palestine
+        $before = $this->paid($this->cashier, '1.00', paidAtUtc: '2026-12-09 21:59:59'); // 9 Dec 23:59:59 local
+        $nineth = $this->paid($this->cashier, '2.00', paidAtUtc: '2026-12-09 22:00:00'); // 10 Dec 00:00 local
+        $tenth = $this->paid($this->cashier, '4.00', paidAtUtc: '2026-12-10 21:59:59'); // 10 Dec 23:59:59 local
+        $eleventh = $this->paid($this->cashier, '8.00', paidAtUtc: '2026-12-10 22:00:00'); // 11 Dec 00:00 local
 
         $ninth = $this->close($this->cashier, '2026-12-09');
         $tenthClosing = $this->close($this->cashier, '2026-12-10');
 
         $this->assertSame([$before->id], $ninth->items()->pluck('payment_id')->all());
         $this->assertSame([$nineth->id, $tenth->id], $tenthClosing->items()->orderBy('payment_id')->pluck('payment_id')->all());
-        $this->assertSame('2026-12-10 22:00:00', $tenthClosing->cutoff_at->toDateTimeString()); // end of the Cairo day, in UTC
+        $this->assertSame('2026-12-10 22:00:00', $tenthClosing->cutoff_at->toDateTimeString()); // end of the local day, in UTC
         $this->assertSame(1, Payment::whereKey($eleventh->id)->whereDoesntHave('cashClosingItem')->count());
     }
 
-    public function test_a_daylight_saving_day_is_23_hours_long(): void
+    public function test_a_daylight_saving_day_is_23_hours_long_in_another_time_zone(): void
     {
-        // Cairo moves to summer time on Friday 24 April 2026: that day starts
-        // at 01:00 (+3), i.e. 2026-04-23 22:00 UTC.
-        config(['app.cash_closing_start_date' => '2026-04-01']);
+        // Any named zone works. Cairo moves to summer time on Friday 24 April
+        // 2026: that day starts at 01:00 (+3), i.e. 2026-04-23 22:00 UTC.
+        config(['app.business_timezone' => 'Africa/Cairo', 'app.cash_closing_start_date' => '2026-04-01']);
         $this->travelTo(Carbon::parse('2026-04-25 09:00:00'));
         $lateEvening = $this->paid($this->cashier, '1.00', paidAtUtc: '2026-04-23 21:30:00'); // 23 Apr 23:30 (+2)
         $firstMinute = $this->paid($this->cashier, '2.00', paidAtUtc: '2026-04-23 22:00:00'); // 24 Apr 01:00 (+3)
@@ -191,6 +191,78 @@ class CashClosingServiceTest extends TestCase
 
         $this->assertSame([$firstMinute->id, $lastMinute->id], $closing->items()->orderBy('payment_id')->pluck('payment_id')->all());
         $this->assertSame('2026-04-24 21:00:00', $closing->cutoff_at->toDateTimeString());
+    }
+
+    public function test_the_palestine_spring_daylight_saving_day_is_23_hours_long(): void
+    {
+        // Palestine moves to summer time at 2026-03-28 00:00 UTC (02:00 local
+        // becomes 03:00): local 28 March is UTC [03-27 22:00, 03-28 21:00).
+        config(['app.cash_closing_start_date' => '2026-03-20']);
+        $this->travelTo(Carbon::parse('2026-03-29 09:00:00'));
+        $lateEvening = $this->paid($this->cashier, '1.00', paidAtUtc: '2026-03-27 21:59:59'); // 27 Mar 23:59:59 (+2)
+        $midnight = $this->paid($this->cashier, '2.00', paidAtUtc: '2026-03-27 22:00:00'); // 28 Mar 00:00 (+2)
+        $afterJump = $this->paid($this->cashier, '4.00', paidAtUtc: '2026-03-28 00:00:00'); // 28 Mar 03:00 (+3)
+        $lastSecond = $this->paid($this->cashier, '8.00', paidAtUtc: '2026-03-28 20:59:59'); // 28 Mar 23:59:59 (+3)
+        $nextDay = $this->paid($this->cashier, '16.00', paidAtUtc: '2026-03-28 21:00:00'); // 29 Mar 00:00 (+3)
+
+        $this->assertSame([$lateEvening->id], $this->close($this->cashier, '2026-03-27')->items()->pluck('payment_id')->all());
+        $closing = $this->close($this->cashier, '2026-03-28', '14');
+
+        $this->assertSame([$midnight->id, $afterJump->id, $lastSecond->id], $closing->items()->orderBy('payment_id')->pluck('payment_id')->all());
+        $this->assertSame('2026-03-28 21:00:00', $closing->cutoff_at->toDateTimeString());
+        $this->assertSame(['14.00', '0.00'], [$closing->expected_cash, $closing->cash_difference]);
+        $this->assertSame([$nextDay->id], $this->close($this->cashier, '2026-03-29')->items()->pluck('payment_id')->all());
+    }
+
+    public function test_the_palestine_autumn_daylight_saving_day_is_25_hours_long(): void
+    {
+        // Palestine moves back at 2026-10-23 23:00 UTC (02:00 local becomes
+        // 01:00): local 24 October is UTC [10-23 21:00, 10-24 22:00).
+        config(['app.cash_closing_start_date' => '2026-10-20']);
+        $this->travelTo(Carbon::parse('2026-10-25 09:00:00'));
+        $before = $this->paid($this->cashier, '1.00', paidAtUtc: '2026-10-23 20:59:59'); // 23 Oct 23:59:59 (+3)
+        $first = $this->paid($this->cashier, '2.00', paidAtUtc: '2026-10-23 21:00:00'); // 24 Oct 00:00 (+3)
+        $repeated = $this->paid($this->cashier, '4.00', paidAtUtc: '2026-10-23 23:30:00'); // 24 Oct 01:30 (+2), the repeated hour
+        $last = $this->paid($this->cashier, '8.00', paidAtUtc: '2026-10-24 21:59:59'); // 24 Oct 23:59:59 (+2)
+        $after = $this->paid($this->cashier, '16.00', paidAtUtc: '2026-10-24 22:00:00'); // 25 Oct 00:00 (+2)
+
+        $this->assertSame([$before->id], $this->close($this->cashier, '2026-10-23')->items()->pluck('payment_id')->all());
+        $closing = $this->close($this->cashier, '2026-10-24');
+
+        $this->assertSame([$first->id, $repeated->id, $last->id], $closing->items()->orderBy('payment_id')->pluck('payment_id')->all());
+        $this->assertSame('2026-10-24 22:00:00', $closing->cutoff_at->toDateTimeString());
+        $this->assertSame([$after->id], $this->close($this->cashier, '2026-10-25')->items()->pluck('payment_id')->all());
+    }
+
+    public function test_switching_from_cairo_to_palestine_keeps_old_closings_and_counts_every_operation_once(): void
+    {
+        // The worst case: the switch happens while the two zones differ by
+        // an hour (28 March - 24 April 2026: Cairo +2, Palestine +3).
+        config(['app.business_timezone' => 'Africa/Cairo', 'app.cash_closing_start_date' => '2026-03-25']);
+        $this->travelTo(Carbon::parse('2026-03-29 09:00:00'));
+        $a = $this->paid($this->cashier, '1.00', paidAtUtc: '2026-03-28 21:30:00'); // Cairo 28 Mar 23:30, Palestine 29 Mar 00:30
+        $b = $this->paid($this->cashier, '2.00', paidAtUtc: '2026-03-28 22:30:00'); // Cairo 29 Mar 00:30, Palestine 29 Mar 01:30
+        $c = $this->paid($this->cashier, '4.00', paidAtUtc: '2026-03-29 21:30:00'); // Cairo 29 Mar 23:30, Palestine 30 Mar 00:30
+
+        $cairoClosing = $this->close($this->cashier, '2026-03-28', '1');
+        $before = $cairoClosing->fresh()->toArray();
+        $this->assertSame([$a->id], $cairoClosing->items()->pluck('payment_id')->all());
+        $this->assertSame('2026-03-28 22:00:00', $cairoClosing->cutoff_at->toDateTimeString()); // Cairo midnight
+
+        config(['app.business_timezone' => 'Asia/Hebron']);
+        $this->travelTo(Carbon::parse('2026-03-30 09:00:00'));
+
+        $march29 = $this->close($this->cashier, '2026-03-29', '2');
+        $march30 = $this->close($this->cashier, '2026-03-30', '4');
+
+        $this->assertSame([$b->id], $march29->items()->pluck('payment_id')->all());
+        $this->assertSame('2026-03-29 21:00:00', $march29->cutoff_at->toDateTimeString()); // Palestine midnight
+        $this->assertSame([$c->id], $march30->items()->pluck('payment_id')->all());
+        // Every operation in exactly one closing, the old closing unchanged.
+        $this->assertSame(3, CashClosingItem::count());
+        $this->assertSame([$a->id, $b->id, $c->id], CashClosingItem::orderBy('payment_id')->pluck('payment_id')->all());
+        $this->assertEquals($before, $cairoClosing->fresh()->toArray());
+        $this->assertSame([0, 0, 0], [$cairoClosing->fresh()->late_count, $march29->late_count, $march30->late_count]);
     }
 
     public function test_the_start_date_must_be_set_and_earlier_or_future_days_cannot_be_closed(): void
@@ -239,9 +311,9 @@ class CashClosingServiceTest extends TestCase
     public function test_a_payment_recorded_after_closing_moves_to_the_next_closing_flagged_as_late(): void
     {
         $this->paid($this->cashier, '10.00', paidAtUtc: '2026-12-10 07:00:00');
-        $first = $this->close($this->cashier, counted: '10'); // at 12:00 Cairo
+        $first = $this->close($this->cashier, counted: '10'); // at 12:00 local
 
-        $this->travelTo(Carbon::parse('2026-12-10 15:00:00')); // 17:00 Cairo, same day
+        $this->travelTo(Carbon::parse('2026-12-10 15:00:00')); // 17:00 local, same day
         $after = $this->paid($this->cashier, '25.00', paidAtUtc: '2026-12-10 15:00:00');
 
         $this->travelTo(Carbon::parse('2026-12-11 08:00:00'));

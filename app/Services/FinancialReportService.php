@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Plan;
+use App\Support\BusinessDay;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -24,12 +25,13 @@ use InvalidArgumentException;
  *  - Anomalous rows (legacy status `refunded`, `paid` without `paid_at`,
  *    refunds of such payments) are left out of every figure and counted.
  *
- * Periods are local days, months or years in the report time zone
- * (Africa/Cairo, with its daylight saving time); storage stays UTC. Each
+ * Periods are local days, months or years in the business time zone
+ * (BusinessDay: Asia/Hebron, with its daylight saving time); storage
+ * stays UTC. Each
  * period is the half-open UTC range [local start, next local start). Rows
  * are summed in SQL per UTC hour and the hours are added to local periods
  * in PHP with real time zone conversion, so a 23- or 25-hour local day is
- * handled correctly. (Every offset of the report time zone is a whole
+ * handled correctly. (Every offset of the business time zone is a whole
  * number of hours, so each UTC hour falls inside one local day.)
  *
  * Money is summed in whole cents in SQL (see Money). Paid amounts come
@@ -56,10 +58,10 @@ class FinancialReportService
             throw new InvalidArgumentException("Unknown granularity {$granularity}.");
         }
 
-        $zone = self::timezone();
+        $zone = BusinessDay::timezone();
         // [start of the local day $from, start of the local day after $to)
-        $start = self::utcString(self::localDayStart($from));
-        $end = self::utcString(self::localDayStart(self::nextDate($to)));
+        $start = self::utcString(BusinessDay::dayStart($from));
+        $end = self::utcString(BusinessDay::dayStart(BusinessDay::nextDate($to)));
 
         $periods = $this->emptyPeriods($from, $to, $granularity);
         $validPayment = fn (Builder $q) => $q->where('payments.status', 'paid')->whereNotNull('payments.paid_at');
@@ -179,17 +181,6 @@ class FinancialReportService
         ];
     }
 
-    public static function timezone(): string
-    {
-        return config('app.report_timezone', 'Africa/Cairo');
-    }
-
-    /** Today's date in the report time zone (as a date at 00:00 UTC). */
-    public static function today(): CarbonImmutable
-    {
-        return CarbonImmutable::createFromFormat('!Y-m-d', CarbonImmutable::now(self::timezone())->format('Y-m-d'), 'UTC');
-    }
-
     /**
      * @param  Collection<int, object>  $paid
      * @param  Collection<int, object>  $refunds
@@ -253,22 +244,6 @@ class FinancialReportService
         }
 
         return $periods;
-    }
-
-    /**
-     * The first instant of a local calendar day. Usually 00:00, but when
-     * the clocks jump forward at midnight (Cairo, last Friday of April)
-     * 00:00 does not exist and the day starts at 01:00.
-     */
-    public static function localDayStart(string $date): CarbonImmutable
-    {
-        return CarbonImmutable::createFromFormat('!Y-m-d', $date, self::timezone());
-    }
-
-    /** The calendar date after $date (Y-m-d), without any time of day. */
-    public static function nextDate(string $date): string
-    {
-        return CarbonImmutable::createFromFormat('!Y-m-d', $date, 'UTC')->addDay()->format('Y-m-d');
     }
 
     private static function periodKey(CarbonImmutable $local, string $granularity): string
