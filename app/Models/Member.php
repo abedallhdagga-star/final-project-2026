@@ -58,6 +58,17 @@ class Member extends Model
         return $this->isActive() ? 'نشط' : 'معطّل';
     }
 
+    /** The membership number shown to staff: the id, e.g. #000123. */
+    public function membershipNumber(): string
+    {
+        return self::formatMembershipNumber($this->id);
+    }
+
+    public static function formatMembershipNumber(int $id): string
+    {
+        return '#'.str_pad((string) $id, 6, '0', STR_PAD_LEFT);
+    }
+
     public function hasUnpaidDues(): bool
     {
         return $this->payments()->where('status', 'unpaid')->exists();

@@ -16,6 +16,17 @@ class Payment extends Model
     /** @use HasFactory<PaymentFactory> */
     use HasFactory, PreventsDeletion;
 
+    /**
+     * Arabic labels for the status values. "refunded" is a legacy value
+     * (refunds live in the refunds table) and is shown as such.
+     */
+    public const STATUS_LABELS = [
+        'unpaid' => 'غير مدفوعة',
+        'paid' => 'مدفوعة',
+        'refunded' => 'مستردة (حالة قديمة)',
+        'cancelled' => 'ملغاة',
+    ];
+
     protected $fillable = [
         'member_id',
         'subscription_id',
