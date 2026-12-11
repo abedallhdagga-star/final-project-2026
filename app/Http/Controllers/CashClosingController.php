@@ -88,7 +88,7 @@ class CashClosingController extends Controller
         return $this->close($request, $user);
     }
 
-    public function show(CashClosing $closing): View
+    public function show(Request $request, CashClosing $closing): View
     {
         Gate::authorize('view-cash-closing', $closing);
 
@@ -105,7 +105,11 @@ class CashClosingController extends Controller
             'adjustments.createdBy:id,name',
         ]);
 
-        return view('cash-closing.show', ['closing' => $closing]);
+        return view('cash-closing.show', [
+            'closing' => $closing,
+            'selfApprovalBlocked' => Gate::allows('approve-cash-closing') && ! $closing->isApproved()
+                && CashClosingService::selfApprovalBlocked($closing, $request->user()),
+        ]);
     }
 
     public function approve(Request $request, CashClosing $closing): RedirectResponse

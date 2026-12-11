@@ -98,11 +98,15 @@
             @unless($closing->isApproved())
                 <div class="card">
                     <h3>اعتماد الإغلاق</h3>
-                    <form method="POST" action="{{ route('cash-closings.approve', $closing) }}"
-                          onsubmit="return confirm('هل تريد اعتماد هذا الإغلاق؟ لا يمكن التراجع عن الاعتماد.');">
-                        @csrf
-                        <button class="btn-success" type="submit">اعتماد الإغلاق</button>
-                    </form>
+                    @if($selfApprovalBlocked)
+                        <p class="audit-note">هذا إغلاق صندوقك، ويوجد مدير فعّال آخر، فيجب أن يعتمده مدير آخر.</p>
+                    @else
+                        <form method="POST" action="{{ route('cash-closings.approve', $closing) }}"
+                              onsubmit="return confirm('هل تريد اعتماد هذا الإغلاق؟ لا يمكن التراجع عن الاعتماد.');">
+                            @csrf
+                            <button class="btn-success" type="submit">اعتماد الإغلاق</button>
+                        </form>
+                    @endif
                 </div>
             @endunless
             <div class="card">

@@ -154,6 +154,30 @@ class CashClosingPagesTest extends TestCase
             ->assertSee('معتمد');
     }
 
+    public function test_an_admin_with_another_active_admin_cannot_approve_their_own_closing(): void
+    {
+        $this->closeOwn($this->admin, ['counted_cash' => '0'])->assertSessionHasNoErrors();
+        $closing = CashClosing::sole();
+        $approve = 'action="'.route('cash-closings.approve', $closing).'"';
+
+        // The only active admin sees the approve button and may use it.
+        $this->actingAs($this->admin)->get(route('cash-closings.show', $closing))->assertOk()->assertSee($approve, false);
+
+        // With another active admin, the owner sees a note instead, and a
+        // direct request is refused on the server.
+        $other = User::factory()->admin()->create(['name' => 'مدير آخر']);
+        $this->actingAs($this->admin)->get(route('cash-closings.show', $closing))
+            ->assertOk()->assertDontSee($approve, false)->assertSee('يجب أن يعتمده مدير آخر');
+        $this->actingAs($this->admin)->from(route('cash-closings.show', $closing))->post(route('cash-closings.approve', $closing))
+            ->assertSessionHasErrors(['error' => CashClosingService::SELF_APPROVAL_REFUSED]);
+        $this->assertSame('submitted', $closing->fresh()->status);
+
+        // The other admin sees the button and approves it.
+        $this->actingAs($other)->get(route('cash-closings.show', $closing))->assertSee($approve, false);
+        $this->actingAs($other)->post(route('cash-closings.approve', $closing))->assertRedirect(route('cash-closings.show', $closing));
+        $this->assertSame(['approved', $other->id], [$closing->fresh()->status, $closing->fresh()->approved_by]);
+    }
+
     public function test_the_top_bar_links_follow_the_permissions(): void
     {
         $this->actingAs($this->cashier)->get(route('dashboard'))

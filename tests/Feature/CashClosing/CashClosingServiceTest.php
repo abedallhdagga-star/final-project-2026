@@ -342,6 +342,73 @@ class CashClosingServiceTest extends TestCase
 
     // ---- Approval, corrections and protection ----------------------------
 
+    // Owner's rule for approving an admin's own closing.
+
+    public function test_an_admin_cannot_approve_their_own_closing_while_another_active_admin_exists(): void
+    {
+        $other = User::factory()->admin()->create();
+        $closing = $this->close($this->admin);
+
+        $this->assertRefused(CashClosingService::SELF_APPROVAL_REFUSED, fn () => $this->service->approve($closing, $this->admin));
+        $this->assertSame([CashClosing::STATUS_SUBMITTED, null, null], [$closing->fresh()->status, $closing->fresh()->approved_by, $closing->fresh()->approved_at]);
+
+        // The other active admin approves it, once.
+        $approved = $this->service->approve($closing, $other);
+        $this->assertSame([CashClosing::STATUS_APPROVED, $other->id], [$approved->status, $approved->approved_by]);
+        $this->assertRefused('هذا الإغلاق معتمد بالفعل.', fn () => $this->service->approve($closing, $other));
+        $this->assertRefused('هذا الإغلاق معتمد بالفعل.', fn () => $this->service->approve($closing, $this->admin));
+    }
+
+    public function test_the_only_active_admin_approves_their_own_closing(): void
+    {
+        // Other admins that are deactivated, or admins demoted to cashier, don't count.
+        User::factory()->admin()->inactive()->create();
+        $demoted = User::factory()->admin()->create();
+        DB::table('users')->where('id', $demoted->id)->update(['role' => 'cashier']);
+        $closing = $this->close($this->admin);
+
+        $approved = $this->service->approve($closing, $this->admin);
+
+        $this->assertSame([CashClosing::STATUS_APPROVED, $this->admin->id], [$approved->status, $approved->approved_by]);
+    }
+
+    public function test_the_rule_reads_the_admins_as_they_are_now_not_as_loaded(): void
+    {
+        $other = User::factory()->admin()->create();
+        $closing = $this->close($this->admin);
+
+        // The other admin was deactivated after this request loaded its data:
+        // the owner is now the only active admin and may approve.
+        DB::table('users')->where('id', $other->id)->update(['is_active' => false]);
+        $this->assertSame(CashClosing::STATUS_APPROVED, $this->service->approve($closing, $this->admin)->status);
+
+        // And the reverse: reactivated meanwhile, so self-approval is refused.
+        $this->travel(1)->days();
+        $next = $this->close($this->admin, '2026-12-11');
+        DB::table('users')->where('id', $other->id)->update(['is_active' => true]);
+        $this->assertRefused(CashClosingService::SELF_APPROVAL_REFUSED, fn () => $this->service->approve($next, $this->admin));
+    }
+
+    public function test_any_active_admin_approves_a_cashiers_closing_and_inactive_or_demoted_admins_cannot(): void
+    {
+        $other = User::factory()->admin()->create();
+        $first = $this->close($this->cashier);
+        $this->assertSame($this->admin->id, $this->service->approve($first, $this->admin)->approved_by);
+
+        $this->travel(1)->days();
+        $second = $this->close($this->cashier, '2026-12-11');
+        $this->assertSame($other->id, $this->service->approve($second, $other)->approved_by);
+
+        $this->travel(1)->days();
+        $third = $this->close($this->cashier, '2026-12-12');
+        $inactive = User::factory()->admin()->inactive()->create();
+        $demoted = User::factory()->admin()->create();
+        DB::table('users')->where('id', $demoted->id)->update(['role' => 'cashier']);
+        $this->assertRefused('اعتماد الإغلاق للمدير فقط.', fn () => $this->service->approve($third, $inactive));
+        $this->assertRefused('اعتماد الإغلاق للمدير فقط.', fn () => $this->service->approve($third, $demoted->fresh()));
+        $this->assertSame(CashClosing::STATUS_SUBMITTED, $third->fresh()->status);
+    }
+
     public function test_approval_happens_once_and_corrections_are_separate_rows(): void
     {
         $this->paid($this->cashier, '100.00');

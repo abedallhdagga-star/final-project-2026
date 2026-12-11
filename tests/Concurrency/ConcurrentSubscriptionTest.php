@@ -387,8 +387,86 @@ class ConcurrentSubscriptionTest extends TestCase
         $this->assertSame(0, CashClosing::where('user_id', $cashier->id)->count());
     }
 
+    // ---- Self-approval of an admin's own closing (owner's rule) --------
+    //
+    // Admin A may approve their own closing only while no other admin is
+    // active. The decision must hold against B being deactivated or demoted
+    // at the same moment.
+
+    /**
+     * Deterministic: A deactivates or demotes B in a transaction that is not
+     * committed yet. A's self-approval starts and must wait on the admins'
+     * rows. If the change commits, A is now the only active admin and may
+     * approve; if it is rolled back, B is still an active admin and the
+     * approval is refused.
+     */
+    public function test_self_approval_waits_for_a_change_of_the_other_admin_and_decides_on_its_outcome(): void
+    {
+        $a = User::query()->orderBy('id')->first();
+        $b = User::factory()->admin()->create();
+        $closings = $this->ownClosings($a, 4);
+
+        foreach ([['deactivate', true], ['deactivate', false], ['demote', true], ['demote', false]] as $n => [$change, $commit]) {
+            $label = "{$change} ".($commit ? 'committed' : 'rolled back');
+            $result = $this->runWhileActorChangeIsUncommitted($a, $b, $change, 'approve-closing', $closings[$n]->id, (string) $a->id, $label, $commit);
+
+            $this->assertSame($commit ? ['ok', ''] : ['business', CashClosingService::SELF_APPROVAL_REFUSED], [$result['result'], $result['message']], $label);
+            $this->assertSame($commit ? CashClosing::STATUS_APPROVED : CashClosing::STATUS_SUBMITTED, $closings[$n]->fresh()->status, $label);
+
+            DB::table('users')->where('id', $b->id)->update(['is_active' => true, 'role' => User::ROLE_ADMIN]);
+        }
+    }
+
+    public function test_self_approvals_racing_the_other_admins_deactivation_or_demotion_never_bypass_the_rule(): void
+    {
+        $a = User::query()->orderBy('id')->first();
+
+        foreach (['deactivate-staff', 'demote-staff'] as $change) {
+            $b = User::factory()->admin()->create();
+            $closings = $this->ownClosings($a, self::WORKERS / 2);
+
+            // Half the workers: A approves one of A's own closings; the other
+            // half: A deactivates or demotes B.
+            $results = $this->runParallel(fn (int $i) => $i % 2 === 0
+                ? ['approve-closing', $closings[intdiv($i, 2)]->id, (string) $a->id]
+                : [$change, $b->id, (string) $a->id]);
+            $summary = $change.' '.json_encode($results, JSON_UNESCAPED_UNICODE);
+
+            $this->assertSame(0, count(array_filter($results, fn ($r) => $r['result'] === 'error')), $summary);
+            foreach ($results as $i => $result) {
+                if ($i % 2 === 0 && $result['result'] === 'business') {
+                    $this->assertSame(CashClosingService::SELF_APPROVAL_REFUSED, $result['message'], $summary);
+                }
+            }
+
+            // Every self-approval happened once B no longer counted.
+            $fresh = $b->fresh();
+            $changedAt = $change === 'deactivate-staff' ? $fresh->deactivated_at : $fresh->updated_at;
+            foreach ($closings as $closing) {
+                $closing = $closing->fresh();
+                if ($closing->isApproved()) {
+                    $this->assertSame($a->id, $closing->approved_by, $summary);
+                    $this->assertFalse($closing->approved_at->lessThan($changedAt), "Approved at {$closing->approved_at} while B still counted (changed at {$changedAt}). {$summary}");
+                }
+            }
+            $this->assertSame(count(array_filter($results, fn ($r, $i) => $i % 2 === 0 && $r['result'] === 'ok', ARRAY_FILTER_USE_BOTH)),
+                $closings->filter(fn ($c) => $c->fresh()->isApproved())->count(), $summary);
+        }
+    }
+
+    /** $count submitted closings of $owner's own drawer, for consecutive past days, oldest first. */
+    private function ownClosings(User $owner, int $count): Collection
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+        $last = CashClosing::where('user_id', $owner->id)->max('business_date');
+        $first = $last === null ? FinancialReportService::today()->subDays(30) : Carbon::parse($last)->addDay();
+
+        return collect(range(0, $count - 1))->map(fn (int $n) => app(CashClosingService::class)
+            ->close($owner, $owner, $first->copy()->addDays($n)->format('Y-m-d'), '0'));
+    }
+
     /** @return array{result: string, message: string} */
-    private function runWhileActorChangeIsUncommitted(User $admin, User $actor, string $change, string $action, int $id, string $key, string $label): array
+    private function runWhileActorChangeIsUncommitted(User $admin, User $actor, string $change, string $action, int $id, string $key, string $label, bool $commit = true): array
     {
         DB::beginTransaction();
         $change === 'deactivate'
@@ -401,7 +479,7 @@ class ConcurrentSubscriptionTest extends TestCase
         usleep(1_500_000);
         $this->assertTrue($worker->isRunning(), "{$label}: the request should wait for the account change: ".$worker->getOutput().$worker->getErrorOutput());
 
-        DB::commit();
+        $commit ? DB::commit() : DB::rollBack();
         $worker->wait();
 
         return $this->parse($worker);

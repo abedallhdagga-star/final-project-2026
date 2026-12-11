@@ -259,7 +259,20 @@ class CashClosingService
         }
     }
 
-    /** Approve a submitted closing (admins). Only once; nothing else changes. */
+    public const SELF_APPROVAL_REFUSED = 'لا يمكنك اعتماد إغلاق صندوقك بنفسك ما دام هناك مدير فعّال آخر. يجب أن يعتمده مدير آخر.';
+
+    /**
+     * Approve a submitted closing (admins). Only once; nothing else changes.
+     *
+     * Owner's rule: an admin may approve the closing of their own drawer only
+     * while they are the only active admin; otherwise another active admin
+     * must approve it. A cashier's closing is approved by any active admin.
+     * Decided inside the transaction, after locking the closing, on the
+     * share-locked rows of the approver and of every active admin (id order,
+     * like StaffService's FOR UPDATE locks), so a concurrent deactivation,
+     * demotion or reactivation of an admin either commits first and is seen
+     * here, or waits until this approval commits.
+     */
     public function approve(CashClosing $closing, User $by): CashClosing
     {
         if (! ($by->isActive() && $by->isAdmin())) {
@@ -268,10 +281,15 @@ class CashClosingService
 
         return DB::transaction(function () use ($closing, $by) {
             $locked = $this->lockClosing($closing->id);
-            $this->ensureActiveAdmin($this->lockUsers([$by->id])->get($by->id), 'لم تعد تملك صلاحية اعتماد الإغلاق.');
+            $admins = $this->lockApproverAndActiveAdmins($by->id);
+            $this->ensureActiveAdmin($admins->get($by->id), 'لم تعد تملك صلاحية اعتماد الإغلاق.');
 
             if ($locked->isApproved()) {
                 throw new BusinessRuleException('هذا الإغلاق معتمد بالفعل.');
+            }
+
+            if ((int) $locked->user_id === $by->id && self::hasOtherActiveAdmin($admins, $by->id)) {
+                throw new BusinessRuleException(self::SELF_APPROVAL_REFUSED);
             }
 
             $locked->status = CashClosing::STATUS_APPROVED;
@@ -470,6 +488,36 @@ class CashClosingService
     {
         return User::whereIn('id', array_values(array_unique($ids)))->orderBy('id')
             ->sharedLock()->get(['id', 'role', 'is_active'])->keyBy('id');
+    }
+
+    /**
+     * Shared locks, in id order, on the approver's row and on every active
+     * admin's row, read from the locked rows.
+     *
+     * @return Collection<int, User> keyed by id
+     */
+    private function lockApproverAndActiveAdmins(int $approverId): Collection
+    {
+        return User::where(fn ($q) => $q->whereKey($approverId)
+            ->orWhere(fn ($q) => $q->where('role', User::ROLE_ADMIN)->where('is_active', true)))
+            ->orderBy('id')->sharedLock()->get(['id', 'role', 'is_active'])->keyBy('id');
+    }
+
+    /** @param  Collection<int, User>  $users */
+    private static function hasOtherActiveAdmin(Collection $users, int $exceptId): bool
+    {
+        return $users->contains(fn (User $u) => $u->id !== $exceptId && $u->isActive() && $u->isAdmin());
+    }
+
+    /**
+     * Whether $admin may approve $closing as far as the self-approval rule
+     * goes, read now without locks: only for showing or hiding the button.
+     * approve() decides again on locked rows.
+     */
+    public static function selfApprovalBlocked(CashClosing $closing, User $admin): bool
+    {
+        return (int) $closing->user_id === $admin->id
+            && User::where('role', User::ROLE_ADMIN)->where('is_active', true)->whereKeyNot($admin->id)->exists();
     }
 
     /** The closer, re-read on its locked row, may still close $owner's drawer. */
