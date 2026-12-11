@@ -509,7 +509,10 @@
                                 @else
                                     الصندوق والوسيلة: غير مسجّلين (استرداد قديم)<br>
                                 @endif
-                                السبب: {{ $refund->reason }}</div>
+                                السبب: {{ $refund->reason }}
+                                @can('view-refund-receipt')
+                                    <br><a href="{{ route('receipts.refund', $refund) }}" target="_blank" rel="noopener">طباعة إيصال الاسترداد</a>
+                                @endcan</div>
                         @endforeach
                     </td>
                     <td>
@@ -519,6 +522,9 @@
                         @endif
                         @if($payment->paidBy)
                             <div class="audit-note">سجّل السداد: {{ $payment->paidBy->name }}@if($payment->paid_at) في {{ $payment->paid_at->format('Y-m-d H:i') }}@endif</div>
+                        @endif
+                        @if($payment->status === 'paid' && auth()->user()->can('view-payment-receipt') && (! $payment->member->trashed() || auth()->user()->can('view-deleted-members')))
+                            <div class="audit-note"><a href="{{ route('receipts.payment', $payment) }}" target="_blank" rel="noopener">طباعة إيصال الدفع</a></div>
                         @endif
                     </td>
                     <td>

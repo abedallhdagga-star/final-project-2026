@@ -7,6 +7,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PlanController;
+use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\RefundController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\StaffController;
@@ -56,6 +57,19 @@ Route::middleware(['auth', 'auth.session', 'active', 'password.changed'])->group
     Route::get('/subscription-alerts', [SubscriptionAlertController::class, 'index'])
         ->middleware('can:view-subscription-alerts')
         ->name('subscription-alerts.index');
+
+    // Printable receipts: read only, nothing is written when a receipt is
+    // shown or printed. Only paid invoices have a payment receipt; deleted
+    // members' receipts are for admins only (404 for anyone else, checked in
+    // the controller, like the member details page).
+    Route::get('/receipts/payments/{payment}', [ReceiptController::class, 'payment'])
+        ->middleware('can:view-payment-receipt')
+        ->whereNumber('payment')
+        ->name('receipts.payment');
+    Route::get('/receipts/refunds/{refund}', [ReceiptController::class, 'refund'])
+        ->middleware('can:view-refund-receipt')
+        ->whereNumber('refund')
+        ->name('receipts.refund');
 
     // Financial reports: read only, admins only.
     Route::get('/reports', [ReportController::class, 'index'])
