@@ -25,7 +25,14 @@ class ExpireSubscriptionsTest extends TestCase
     {
         parent::setUp();
 
+        config(['app.business_timezone' => 'Asia/Hebron']);
         $this->travelTo(Carbon::parse('2026-12-10 10:00:00'));
+    }
+
+    /** Travel to a local Palestine time (the business day), stored as UTC. */
+    private function travelToLocal(string $localTime): void
+    {
+        $this->travelTo(Carbon::parse($localTime, 'Asia/Hebron')->utc());
     }
 
     private function activeEndingOn(string $date): Subscription
@@ -41,8 +48,8 @@ class ExpireSubscriptionsTest extends TestCase
     {
         $endsToday = $this->activeEndingOn('2026-12-10');
 
-        // Last second of the end date.
-        $this->travelTo(Carbon::parse('2026-12-10 23:59:59'));
+        // Last second of the local end date (21:59:59 UTC).
+        $this->travelToLocal('2026-12-10 23:59:59');
         $this->artisan('subscriptions:expire')
             ->expectsOutput('Expired subscriptions: 0')
             ->assertSuccessful();
@@ -54,7 +61,8 @@ class ExpireSubscriptionsTest extends TestCase
     {
         $endedYesterday = $this->activeEndingOn('2026-12-09');
 
-        $this->travelTo(Carbon::parse('2026-12-10 00:00:00'));
+        // Local midnight (9 December 22:00 UTC, still the 9th in UTC).
+        $this->travelToLocal('2026-12-10 00:00:00');
         $this->artisan('subscriptions:expire')
             ->expectsOutput('Expired subscriptions: 1')
             ->assertSuccessful();
@@ -76,15 +84,71 @@ class ExpireSubscriptionsTest extends TestCase
         $endsTomorrow = $this->activeEndingOn('2026-12-11');
 
         foreach (['2026-12-10 23:59:59', '2026-12-11 00:00:00', '2026-12-11 23:59:59'] as $moment) {
-            $this->travelTo(Carbon::parse($moment));
+            $this->travelToLocal($moment);
             $this->artisan('subscriptions:expire')->assertSuccessful();
-            $this->assertSame('active', $endsTomorrow->fresh()->status, "Expired too early at {$moment}");
+            $this->assertSame('active', $endsTomorrow->fresh()->status, "Expired too early at {$moment} local");
         }
 
-        $this->travelTo(Carbon::parse('2026-12-12 00:00:00'));
+        // Local midnight after the end date: 11 December 22:00 UTC, when the
+        // UTC date is still the end date.
+        $this->travelToLocal('2026-12-12 00:00:00');
         $this->artisan('subscriptions:expire')->assertSuccessful();
 
         $this->assertSame('expired', $endsTomorrow->fresh()->status);
+    }
+
+    public function test_expiry_follows_the_local_day_not_the_utc_day(): void
+    {
+        $endsToday = $this->activeEndingOn('2026-12-10');
+
+        // 10 December 23:30 UTC is already 11 December 01:30 in Palestine:
+        // the end date has passed locally, so it expires (with the old UTC
+        // day it stayed active until 02:00 local).
+        $this->travelTo(Carbon::parse('2026-12-10 23:30:00'));
+        $this->artisan('subscriptions:expire')->expectsOutput('Expired subscriptions: 1');
+
+        $this->assertSame('expired', $endsToday->fresh()->status);
+    }
+
+    public function test_expiry_on_the_spring_daylight_saving_day(): void
+    {
+        // Palestine moves from +2 to +3 at 2026-03-28 00:00 UTC (02:00 local
+        // becomes 03:00), so 28 March has 23 hours.
+        $endsBefore = $this->activeEndingOn('2026-03-27');
+        $endsOnDstDay = $this->activeEndingOn('2026-03-28');
+
+        $this->travelToLocal('2026-03-27 23:59:59'); // 21:59:59 UTC (+2)
+        $this->artisan('subscriptions:expire')->expectsOutput('Expired subscriptions: 0');
+
+        $this->travelToLocal('2026-03-28 00:00:00'); // 2026-03-27 22:00 UTC
+        $this->artisan('subscriptions:expire')->expectsOutput('Expired subscriptions: 1');
+        $this->assertSame('expired', $endsBefore->fresh()->status);
+
+        $this->travelToLocal('2026-03-28 23:59:59'); // 20:59:59 UTC (+3)
+        $this->artisan('subscriptions:expire')->expectsOutput('Expired subscriptions: 0');
+        $this->assertSame('active', $endsOnDstDay->fresh()->status);
+
+        $this->travelToLocal('2026-03-29 00:00:00'); // 2026-03-28 21:00 UTC
+        $this->artisan('subscriptions:expire')->expectsOutput('Expired subscriptions: 1');
+        $this->assertSame('expired', $endsOnDstDay->fresh()->status);
+    }
+
+    public function test_expiry_on_the_autumn_daylight_saving_day(): void
+    {
+        // Palestine moves back from +3 to +2 at 2026-10-23 23:00 UTC (02:00
+        // local becomes 01:00), so 24 October has 25 hours.
+        $endsOnDstDay = $this->activeEndingOn('2026-10-24');
+
+        $this->travelToLocal('2026-10-24 00:00:00'); // 2026-10-23 21:00 UTC (+3)
+        $this->artisan('subscriptions:expire')->expectsOutput('Expired subscriptions: 0');
+
+        $this->travelToLocal('2026-10-24 23:59:59'); // 21:59:59 UTC (+2)
+        $this->artisan('subscriptions:expire')->expectsOutput('Expired subscriptions: 0');
+        $this->assertSame('active', $endsOnDstDay->fresh()->status);
+
+        $this->travelToLocal('2026-10-25 00:00:00'); // 2026-10-24 22:00 UTC
+        $this->artisan('subscriptions:expire')->expectsOutput('Expired subscriptions: 1');
+        $this->assertSame('expired', $endsOnDstDay->fresh()->status);
     }
 
     public function test_only_active_subscriptions_are_expired(): void

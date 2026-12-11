@@ -9,6 +9,7 @@ use App\Models\CashClosingItem;
 use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\User;
+use App\Support\BusinessDay;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -20,7 +21,7 @@ use Illuminate\Support\Facades\DB;
  * Daily cash closing per staff member.
  *
  * A staff member's drawer for a business day (a calendar day in
- * config('app.report_timezone'), Africa/Cairo) holds:
+ * BusinessDay, config('app.business_timezone'), Asia/Hebron) holds:
  *  - every payment they recorded themselves (payments.paid_by), status
  *    `paid` with a paid_at; never who issued the invoice (created_by);
  *  - minus every refund whose money left their drawer
@@ -80,7 +81,7 @@ class CashClosingService
     public function openDrawer(User $owner): array
     {
         $start = self::startDate();
-        $today = FinancialReportService::today()->format('Y-m-d');
+        $today = BusinessDay::todayString();
         $lastClosed = $this->lastClosedDate($owner->id);
         $empty = array_fill_keys([...self::METHODS, 'unspecified'], 0);
         $summary = ['configured' => $start !== null, 'start_date' => $start, 'today' => $today, 'last_closed' => $lastClosed,
@@ -90,7 +91,7 @@ class CashClosingService
             return $summary;
         }
 
-        $from = FinancialReportService::localDayStart($start);
+        $from = BusinessDay::dayStart($start);
         $until = CarbonImmutable::now('UTC')->startOfSecond()->addSecond();
         $payments = $this->openPayments($owner->id, $from, $until)->get();
         $refunds = $this->openRefunds($owner->id, $from, $until)->get();
@@ -130,7 +131,7 @@ class CashClosingService
         if ($businessDate < $start) {
             throw new BusinessRuleException("لا يمكن إغلاق يوم قبل تاريخ بدء نظام إغلاق الصندوق ({$start}).");
         }
-        if ($businessDate > FinancialReportService::today()->format('Y-m-d')) {
+        if ($businessDate > BusinessDay::todayString()) {
             throw new BusinessRuleException('لا يمكن إغلاق يوم لم يأتِ بعد.');
         }
 
@@ -168,9 +169,9 @@ class CashClosingService
                     throw new BusinessRuleException("لا يمكن إغلاق يوم أقدم من آخر يوم أُغلق لهذا الصندوق ({$lastClosed}).");
                 }
 
-                $from = FinancialReportService::localDayStart($start);
-                $dayStart = FinancialReportService::localDayStart($businessDate);
-                $dayEnd = FinancialReportService::localDayStart(FinancialReportService::nextDate($businessDate));
+                $from = BusinessDay::dayStart($start);
+                $dayStart = BusinessDay::dayStart($businessDate);
+                $dayEnd = BusinessDay::dayStart(BusinessDay::nextDate($businessDate));
                 $now = CarbonImmutable::now('UTC');
                 // Stored times have whole seconds: an operation recorded in
                 // this very second is included. The day's end is exclusive.
@@ -393,7 +394,7 @@ class CashClosingService
             return [];
         }
 
-        $from = self::utc(FinancialReportService::localDayStart($start));
+        $from = self::utc(BusinessDay::dayStart($start));
         $result = [];
 
         $payments = DB::table('payments')
@@ -441,7 +442,7 @@ class CashClosingService
     /** The local business date (Y-m-d) of a stored UTC timestamp. */
     public static function localDate(mixed $utc): string
     {
-        return CarbonImmutable::parse((string) $utc, 'UTC')->setTimezone(FinancialReportService::timezone())->format('Y-m-d');
+        return BusinessDay::dateOf($utc);
     }
 
     private function nextDateToClose(int $ownerId, Collection $payments, Collection $refunds, ?string $lastClosed, string $today, string $start): string

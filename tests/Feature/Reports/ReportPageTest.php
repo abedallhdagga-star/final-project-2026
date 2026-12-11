@@ -25,7 +25,7 @@ class ReportPageTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['app.report_timezone' => 'Africa/Cairo']);
+        config(['app.business_timezone' => 'Africa/Cairo']);
     }
 
     private function admin(): User
@@ -107,11 +107,25 @@ class ReportPageTest extends TestCase
             ->assertSee('بطاقة')
             ->assertSee('تغيير اسم باقة قد يغيّر الاسم الظاهر في التقارير السابقة')
             ->assertSee('2026-03-31')
-            ->assertSee('Africa/Cairo')
+            ->assertSee('محسوبة بتوقيت القاهرة (Africa/Cairo)')
             ->assertDontSee('سجلات مستبعدة من الحساب')
             // No member data on the page.
             ->assertDontSee($payment->member->name)
             ->assertDontSee($payment->member->phone);
+    }
+
+    public function test_by_default_the_report_uses_palestine_time(): void
+    {
+        config(['app.business_timezone' => 'Asia/Hebron']);
+        // 31 March 2026 21:30 UTC is 1 April 00:30 in Palestine (+3), but
+        // still 31 March 23:30 in Cairo (+2).
+        $this->paid('2026-03-31 21:30:00', '10.00');
+        $this->travelTo('2026-03-31 21:45:00');
+
+        $this->actingAs($this->admin())->get('/reports')
+            ->assertOk()
+            ->assertSee('محسوبة بتوقيت فلسطين (Asia/Hebron)')
+            ->assertViewHas('report', fn ($r) => [$r['from'], $r['to'], $r['totals']['paid_cents']] === ['2026-04-01', '2026-04-01', 1000]);
     }
 
     public function test_the_page_warns_about_excluded_records(): void

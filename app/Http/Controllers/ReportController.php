@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\FinancialReportService;
+use App\Support\BusinessDay;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -159,10 +160,10 @@ class ReportController extends Controller
 
         $type = $validated['type'] ?? 'day';
 
-        // Calendar dates only (no time of day): today is the report time
-        // zone's date; the defaults and limits are date arithmetic.
+        // Calendar dates only (no time of day): today is the business
+        // day's date; the defaults and limits are date arithmetic.
         $date = fn (string $ymd) => CarbonImmutable::createFromFormat('!Y-m-d', $ymd, 'UTC');
-        $to = $date($validated['to'] ?? FinancialReportService::today()->format('Y-m-d'));
+        $to = $date($validated['to'] ?? BusinessDay::todayString());
         $from = isset($validated['from'])
             ? $date($validated['from'])
             : match ($type) {

@@ -10,6 +10,7 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Concerns\LocksMembers;
 use App\Services\Concerns\LocksPayments;
+use App\Support\BusinessDay;
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -58,7 +59,8 @@ class SubscriptionService
                     throw new BusinessRuleException('يجب تحديد وسيلة الدفع عند اختيار الدفع الفوري.');
                 }
 
-                $startsAt = Carbon::today();
+                // The local business day (Asia/Hebron), not the UTC date.
+                $startsAt = BusinessDay::today();
                 $endsAt = $startsAt->copy()->addDays($plan->duration_days);
 
                 $subscription = new Subscription([
@@ -183,17 +185,23 @@ class SubscriptionService
                     // created, not the plan's current duration.
                     $durationDays = $this->invoiceDurationDays($lockedPayment, $subscription);
 
+                    $today = BusinessDay::today();
+
                     if ($subscription->status === 'pending') {
-                        $startsAt = Carbon::today();
+                        $startsAt = $today;
                         $subscription->update([
                             'starts_at' => $startsAt,
                             'ends_at' => $startsAt->copy()->addDays($durationDays),
                             'status' => 'active',
                         ]);
                     } elseif (in_array($subscription->status, ['active', 'expired'])) {
-                        $baseDate = ($subscription->status === 'active' && $subscription->ends_at->isFuture())
+                        // An active subscription still running after today
+                        // is extended from its end date; otherwise (expired,
+                        // or ending today or earlier) from today. Compared as
+                        // local business dates, like the expiry.
+                        $baseDate = ($subscription->status === 'active' && $subscription->ends_at->gt($today))
                             ? $subscription->ends_at->copy()
-                            : Carbon::today();
+                            : $today->copy();
 
                         $subscription->update([
                             'ends_at' => $baseDate->addDays($durationDays),
@@ -225,7 +233,7 @@ class SubscriptionService
 
             $lockedSub->update([
                 'status' => 'frozen',
-                'frozen_at' => Carbon::today(),
+                'frozen_at' => BusinessDay::today(),
             ]);
 
             return $lockedSub->fresh();
@@ -244,7 +252,7 @@ class SubscriptionService
                 throw new BusinessRuleException('هذا الاشتراك ليس في حالة تجميد حالياً.');
             }
 
-            $frozenDays = max(0, $lockedSub->frozen_at->diffInDays(Carbon::today()));
+            $frozenDays = max(0, $lockedSub->frozen_at->diffInDays(BusinessDay::today()));
             $remainingAllowed = max(0, $lockedSub->plan->max_freeze_days - $lockedSub->frozen_days_used);
             $compensatedDays = min($frozenDays, $remainingAllowed);
 
@@ -263,7 +271,8 @@ class SubscriptionService
      * Move every `active` subscription whose end date has passed to
      * `expired`. The member keeps access for the whole `ends_at` day (the
      * owner's decision), so a subscription expires on the day after
-     * `ends_at`, never on or before it.
+     * `ends_at`, never on or before it. Days are local business days
+     * (BusinessDay, Asia/Hebron): it expires from local midnight.
      *
      * Frozen subscriptions are skipped (unfreezing moves their end date),
      * and so are pending, cancelled and already expired ones.
@@ -278,7 +287,7 @@ class SubscriptionService
      */
     public function expireEndedSubscriptions(?Carbon $today = null): int
     {
-        $today = ($today ?? Carbon::today())->copy()->startOfDay();
+        $today = ($today ?? BusinessDay::today())->copy()->startOfDay();
 
         return Subscription::query()
             ->where('status', 'active')

@@ -6,6 +6,7 @@ use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\Subscription;
+use App\Support\BusinessDay;
 use App\Support\Money;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -95,7 +96,8 @@ class MemberProfileService
 
     /**
      * Days of access left, counting today and the ends_at day (the member
-     * keeps access for the whole ends_at day; see expireEndedSubscriptions).
+     * keeps access for the whole ends_at day; see expireEndedSubscriptions),
+     * in local business days (BusinessDay), like the expiry.
      * Only for an active subscription: a frozen one is paused and a
      * pending one has not started.
      */
@@ -105,7 +107,7 @@ class MemberProfileService
             return null;
         }
 
-        $today = ($today ?? Carbon::today())->copy()->startOfDay();
+        $today = ($today ?? BusinessDay::today())->copy()->startOfDay();
         $end = $subscription->ends_at->copy()->startOfDay();
 
         return $end->lt($today) ? 0 : (int) $today->diffInDays($end) + 1;

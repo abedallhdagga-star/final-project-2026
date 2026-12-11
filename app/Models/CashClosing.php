@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use LogicException;
 
 /**
- * One staff member's cash closing for one business day (Africa/Cairo), made
+ * One staff member's cash closing for one business day (BusinessDay, Asia/Hebron), made
  * through CashClosingService. Its totals are frozen when it is closed and
  * never change: the only change allowed is approval (submitted -> approved,
  * once). Mistakes are corrected with CashClosingAdjustment rows.

@@ -164,7 +164,7 @@
                         @else
                             <span class="status-off">معطّل</span>
                             <div class="audit-note">
-                                منذ {{ $account->deactivated_at?->timezone(config('app.report_timezone'))->format('Y-m-d H:i') }}
+                                منذ {{ $account->deactivated_at ? \App\Support\BusinessDay::local($account->deactivated_at)->format('Y-m-d H:i') : '' }}
                                 @if($account->deactivatedBy) بواسطة {{ $account->deactivatedBy->name }} @endif
                             </div>
                         @endif

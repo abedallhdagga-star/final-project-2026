@@ -12,8 +12,8 @@ use App\Models\Refund;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\CashClosingService;
-use App\Services\FinancialReportService;
 use App\Services\StaffService;
+use App\Support\BusinessDay;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -229,7 +229,7 @@ class ConcurrentSubscriptionTest extends TestCase
 
         // Whatever the first closing missed is counted by the next one, once.
         $this->travel(1)->days();
-        app(CashClosingService::class)->close($admin, $admin, FinancialReportService::today()->format('Y-m-d'), '0');
+        app(CashClosingService::class)->close($admin, $admin, BusinessDay::todayString(), '0');
 
         $this->assertSame(2, CashClosing::count());
         $this->assertSame($invoices->pluck('id')->sort()->values()->all(), CashClosingItem::orderBy('payment_id')->pluck('payment_id')->all());
@@ -250,7 +250,7 @@ class ConcurrentSubscriptionTest extends TestCase
         $this->assertSame(self::WORKERS - 1, Refund::count());
 
         $this->travel(1)->days();
-        app(CashClosingService::class)->close($admin, $admin, FinancialReportService::today()->format('Y-m-d'), '0');
+        app(CashClosingService::class)->close($admin, $admin, BusinessDay::todayString(), '0');
 
         $this->assertSame(Refund::orderBy('id')->pluck('id')->all(), CashClosingItem::whereNotNull('refund_id')->orderBy('refund_id')->pluck('refund_id')->all());
         $this->assertSame('210.00', number_format((float) CashClosing::sum('cash_refunded'), 2, '.', ''));
@@ -459,7 +459,7 @@ class ConcurrentSubscriptionTest extends TestCase
     {
         config(['app.cash_closing_start_date' => '2000-01-01']);
         $last = CashClosing::where('user_id', $owner->id)->max('business_date');
-        $first = $last === null ? FinancialReportService::today()->subDays(30) : Carbon::parse($last)->addDay();
+        $first = $last === null ? BusinessDay::todayImmutable()->subDays(30) : Carbon::parse($last)->addDay();
 
         return collect(range(0, $count - 1))->map(fn (int $n) => app(CashClosingService::class)
             ->close($owner, $owner, $first->copy()->addDays($n)->format('Y-m-d'), '0'));
@@ -492,7 +492,7 @@ class ConcurrentSubscriptionTest extends TestCase
         $admin = User::query()->orderBy('id')->first();
 
         return collect(range(1, self::WORKERS / 2))->map(fn () => app(CashClosingService::class)
-            ->close(User::factory()->cashier()->create(), $admin, FinancialReportService::today()->format('Y-m-d'), '0'));
+            ->close(User::factory()->cashier()->create(), $admin, BusinessDay::todayString(), '0'));
     }
 
     /**

@@ -10,7 +10,7 @@
  *           cancel-subscription (id = subscription id). Every action runs as the first admin.
  *   staff actions: deactivate-staff, demote-staff (id = target user id, key = acting admin's user id).
  *   refund-from: refunds 30.00 of payment `id` in cash from the drawer of user `key`, as the first admin.
- *   close-cash: closes the drawer of user `id` for today (Africa/Cairo), as that user, counted cash 0,
+ *   close-cash: closes the drawer of user `id` for today (the local business day, Asia/Hebron), as that user, counted cash 0,
  *           key = idempotency key. The cash closing start date is 2000-01-01 in every worker.
  *   actions run as user `key` (loaded before the start time, like a request that was already
  *   authorised when another admin changes that account):
@@ -30,10 +30,10 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Services\CancellationService;
 use App\Services\CashClosingService;
-use App\Services\FinancialReportService;
 use App\Services\RefundService;
 use App\Services\StaffService;
 use App\Services\SubscriptionService;
+use App\Support\BusinessDay;
 use Illuminate\Contracts\Console\Kernel;
 
 require __DIR__.'/../../vendor/autoload.php';
@@ -81,9 +81,9 @@ try {
         'deactivate-staff' => $app->make(StaffService::class)->setActive($staffActor, $staffTarget, false),
         'demote-staff' => $app->make(StaffService::class)->updateStaff($staffActor, $staffTarget, $staffTarget->name, User::ROLE_CASHIER),
         'refund-from' => $app->make(RefundService::class)->refund($payment, $admin, '30.00', 'سبب', User::findOrFail((int) $key), 'cash'),
-        'close-cash' => $app->make(CashClosingService::class)->close($drawerOwner, $drawerOwner, FinancialReportService::today()->format('Y-m-d'), '0', null, $key),
+        'close-cash' => $app->make(CashClosingService::class)->close($drawerOwner, $drawerOwner, BusinessDay::todayString(), '0', null, $key),
         'refund-as' => $app->make(RefundService::class)->refund($payment, $actingAs, '30.00', 'سبب', $admin, 'cash'),
-        'close-cash-for' => $app->make(CashClosingService::class)->close($drawerOwner, $actingAs, FinancialReportService::today()->format('Y-m-d'), '0'),
+        'close-cash-for' => $app->make(CashClosingService::class)->close($drawerOwner, $actingAs, BusinessDay::todayString(), '0'),
         'approve-closing' => $app->make(CashClosingService::class)->approve($closing, $actingAs),
         'adjust-closing' => $app->make(CashClosingService::class)->addAdjustment($closing, $actingAs, '1.00', 'سبب'),
     };

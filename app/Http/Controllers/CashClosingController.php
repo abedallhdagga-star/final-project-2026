@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CashClosing;
 use App\Models\User;
 use App\Services\CashClosingService;
-use App\Services\FinancialReportService;
+use App\Support\BusinessDay;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -54,7 +54,7 @@ class CashClosingController extends Controller
             ->selectRaw('user_id, MAX(business_date) as last_date')
             ->pluck('last_date', 'user_id')
             ->map(fn ($date) => substr((string) $date, 0, 10));
-        $today = FinancialReportService::today()->format('Y-m-d');
+        $today = BusinessDay::todayString();
 
         $staff = User::query()->orderByDesc('is_active')->orderBy('name')->get(['id', 'name', 'role', 'is_active'])
             ->map(function (User $user) use ($open, $lastClosed, $today) {

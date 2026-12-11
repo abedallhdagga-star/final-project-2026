@@ -10,12 +10,12 @@
 <body>
 @php
     use App\Services\CashClosingService;
-    use App\Services\FinancialReportService;
+    use App\Support\BusinessDay;
     use App\Support\Money;
     $methodLabels = ['cash' => 'نقداً', 'card' => 'بطاقة', 'transfer' => 'تحويل بنكي', 'unspecified' => 'وسيلة غير محددة'];
     $cents = fn ($amount) => CashClosingService::toCents((string) $amount);
     $m = fn ($amount) => Money::display($cents($amount));
-    $local = fn ($moment) => $moment->copy()->setTimezone(FinancialReportService::timezone())->format('Y-m-d H:i');
+    $local = fn ($moment) => BusinessDay::local($moment)->format('Y-m-d H:i');
     $adjustmentsCents = $closing->adjustments->sum(fn ($a) => $cents($a->amount));
     $adjusted = CashClosingService::adjustedDifferenceCents($closing, $adjustmentsCents);
 @endphp
@@ -23,7 +23,7 @@
     @include('cash-closing.partials.topbar', ['title' => 'إغلاق الصندوق ليوم '.$closing->business_date->format('Y-m-d')])
 
     <div class="note">
-        صاحب الصندوق: {{ $closing->user->name }} · أغلقه: {{ $closing->closedBy->name }} في {{ $local($closing->closed_at) }} (بتوقيت القاهرة)
+        صاحب الصندوق: {{ $closing->user->name }} · أغلقه: {{ $closing->closedBy->name }} في {{ $local($closing->closed_at) }} (بتوقيت {{ BusinessDay::label() }})
         · الحالة: {{ $closing->isApproved() ? 'معتمد' : 'بانتظار الاعتماد' }}
         @if($closing->isApproved()) · اعتمده: {{ $closing->approvedBy?->name }} في {{ $local($closing->approved_at) }} @endif
         @if($closing->notes)<br>ملاحظة: {{ $closing->notes }}@endif
@@ -56,7 +56,7 @@
 
     <h3 class="section-title">العمليات ({{ $closing->payments_count }} دفعة، {{ $closing->refunds_count }} استرداد@if($closing->late_count), منها {{ $closing->late_count }} متأخرة من أيام سابقة@endif)</h3>
     <table>
-        <thead><tr><th>النوع</th><th>المشترك</th><th>الوسيلة</th><th class="num">المبلغ</th><th>الوقت (القاهرة)</th><th>ملاحظات</th></tr></thead>
+        <thead><tr><th>النوع</th><th>المشترك</th><th>الوسيلة</th><th class="num">المبلغ</th><th>الوقت ({{ BusinessDay::label() }})</th><th>ملاحظات</th></tr></thead>
         <tbody>
             @forelse($closing->items as $item)
                 <tr>
@@ -78,7 +78,7 @@
 
     <h3 class="section-title">قيود التصحيح</h3>
     <table>
-        <thead><tr><th class="num">المبلغ</th><th>السبب</th><th>أضافه</th><th>الوقت (القاهرة)</th></tr></thead>
+        <thead><tr><th class="num">المبلغ</th><th>السبب</th><th>أضافه</th><th>الوقت ({{ BusinessDay::label() }})</th></tr></thead>
         <tbody>
             @forelse($closing->adjustments as $adjustment)
                 <tr>
