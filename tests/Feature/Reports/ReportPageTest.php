@@ -204,11 +204,16 @@ class ReportPageTest extends TestCase
         $this->assertSame(['التقرير المالي', 'شهري'], $rows[0]);
         $this->assertSame(['من', '2026-03-01', 'إلى', '2026-04-30'], $rows[1]);
         $header = array_search('الفترة', array_map(fn ($row) => $row[0] ?? null, $rows), true);
-        $this->assertSame(['2026-03', '1', '100.10', '0', '0.00', '100.10', '0', '0.00'], $rows[$header + 1]);
-        $this->assertSame(['2026-04', '0', '0.00', '1', '150.00', '-150.00', '0', '0.00'], $rows[$header + 2]);
-        $this->assertSame(['الإجمالي', '1', '100.10', '1', '150.00', '-49.90', '0', '0.00'], $rows[$header + 3]);
-        $this->assertContains(['ذهبية', '1', '100.10', '1', '150.00', '-49.90'], $rows);
-        $this->assertContains(['تحويل بنكي', '1', '100.10', '1', '150.00', '-49.90'], $rows);
+        $this->assertSame(['الفترة', 'عدد الدفعات المسددة', 'عدد الدفعات بخصم', 'السعر الأصلي', 'الخصومات', 'المسدد (بعد الخصم)', 'عدد الاستردادات', 'الاستردادات', 'الصافي', 'عدد الفواتير الملغاة', 'مبلغ الفواتير الملغاة'], $rows[$header]);
+        // Without discounts the discount columns are still there: no
+        // discount, list price = paid.
+        $this->assertSame(['2026-03', '1', '0', '100.10', '0.00', '100.10', '0', '0.00', '100.10', '0', '0.00'], $rows[$header + 1]);
+        $this->assertSame(['2026-04', '0', '0', '0.00', '0.00', '0.00', '1', '150.00', '-150.00', '0', '0.00'], $rows[$header + 2]);
+        $this->assertSame(['الإجمالي', '1', '0', '100.10', '0.00', '100.10', '1', '150.00', '-49.90', '0', '0.00'], $rows[$header + 3]);
+        $this->assertContains(['ذهبية', '1', '0', '100.10', '0.00', '100.10', '1', '150.00', '-49.90'], $rows);
+        $this->assertContains(['تحويل بنكي', '1', '0', '100.10', '0.00', '100.10', '1', '150.00', '-49.90'], $rows);
+        $this->assertContains(['ملاحظة', ReportController::DISCOUNT_NOTE], $rows);
+        $this->assertContains([ReportController::DISCOUNT_MISMATCH_LABEL, '0'], $rows);
         $this->assertContains(['دفعات مسددة بدون تاريخ سداد', '0'], $rows);
         // Numbers stay plain numbers: no apostrophe, even when negative.
         $this->assertStringContainsString(',-49.90,', $response->streamedContent());

@@ -24,6 +24,11 @@ class ReportController extends Controller
 
     public const TYPE_LABELS = ['day' => 'يومي', 'month' => 'شهري', 'year' => 'سنوي'];
 
+    /** Shown on the page and in the CSV (phase 11-4). */
+    public const DISCOUNT_NOTE = 'السعر الأصلي والخصومات مأخوذة من نسخة الخصم المحفوظة مع كل فاتورة وقت إصدارها، وتُحسب بتاريخ سداد الفاتورة. الفواتير التي لا تحمل خصماً، ومنها الفواتير القديمة، يُحسب سعرها الأصلي مساوياً لمبلغها. المسدد هو المبلغ بعد الخصم، والاسترداد لا يعكس الخصم.';
+
+    public const DISCOUNT_MISMATCH_LABEL = 'دفعات مسددة بنسخة خصم لا تطابق الفاتورة (مبلغها محسوب في المسدد، وخصمها غير محسوب)';
+
     public const METHOD_LABELS = ['cash' => 'نقداً', 'card' => 'بطاقة', 'transfer' => 'تحويل بنكي', '' => 'بدون طريقة دفع'];
 
     public function __construct(
@@ -81,14 +86,20 @@ class ReportController extends Controller
         yield [$t('من'), $report['from'], $t('إلى'), $report['to']];
         yield [$t('المنطقة الزمنية'), $t($report['timezone'])];
         yield [$t('ملاحظة'), $t('أسماء الباقات هي أسماؤها الحالية؛ تغيير اسم باقة قد يغيّر الاسم الظاهر في التقارير السابقة دون أن يغيّر المبالغ.')];
+        yield [$t('ملاحظة'), $t(self::DISCOUNT_NOTE)];
         yield [];
 
-        yield array_map($t, ['الفترة', 'عدد الدفعات المسددة', 'المسدد', 'عدد الاستردادات', 'الاستردادات', 'الصافي', 'عدد الفواتير الملغاة', 'مبلغ الفواتير الملغاة']);
+        // The discount columns come before the paid (net) amount: list
+        // price − discounts = paid.
+        $paid = fn (array $r) => [$r['paid_count'], $r['discounted_count'], $m($r['list_cents']), $m($r['discount_cents']), $m($r['paid_cents'])];
+        $paidHeader = ['عدد الدفعات المسددة', 'عدد الدفعات بخصم', 'السعر الأصلي', 'الخصومات', 'المسدد (بعد الخصم)'];
+
+        yield array_map($t, ['الفترة', ...$paidHeader, 'عدد الاستردادات', 'الاستردادات', 'الصافي', 'عدد الفواتير الملغاة', 'مبلغ الفواتير الملغاة']);
         foreach ($report['periods'] as $p) {
-            yield [$p['key'], $p['paid_count'], $m($p['paid_cents']), $p['refund_count'], $m($p['refund_cents']), $m($p['net_cents']), $p['cancelled_count'], $m($p['cancelled_cents'])];
+            yield [$p['key'], ...$paid($p), $p['refund_count'], $m($p['refund_cents']), $m($p['net_cents']), $p['cancelled_count'], $m($p['cancelled_cents'])];
         }
         $tot = $report['totals'];
-        yield [$t('الإجمالي'), $tot['paid_count'], $m($tot['paid_cents']), $tot['refund_count'], $m($tot['refund_cents']), $m($tot['net_cents']), $tot['cancelled_count'], $m($tot['cancelled_cents'])];
+        yield [$t('الإجمالي'), ...$paid($tot), $tot['refund_count'], $m($tot['refund_cents']), $m($tot['net_cents']), $tot['cancelled_count'], $m($tot['cancelled_cents'])];
         yield [];
 
         yield array_map($t, ['غير المدفوع', 'عدد الفواتير', 'المبلغ']);
@@ -96,17 +107,17 @@ class ReportController extends Controller
         yield [$t('صادرة في الفترة وما زالت غير مدفوعة'), $report['unpaid_issued']['count'], $m($report['unpaid_issued']['cents'])];
         yield [];
 
-        $breakdownHeader = ['عدد الدفعات المسددة', 'المسدد', 'عدد الاستردادات', 'الاستردادات', 'الصافي'];
+        $breakdownHeader = [...$paidHeader, 'عدد الاستردادات', 'الاستردادات', 'الصافي'];
         yield array_map($t, ['الباقة', ...$breakdownHeader]);
         foreach ($report['by_plan'] as $row) {
             $name = $row['key'] === FinancialReportService::NO_PLAN ? 'بدون باقة' : ($row['name'] ?? 'باقة #'.$row['key']);
-            yield [$t($name), $row['paid_count'], $m($row['paid_cents']), $row['refund_count'], $m($row['refund_cents']), $m($row['net_cents'])];
+            yield [$t($name), ...$paid($row), $row['refund_count'], $m($row['refund_cents']), $m($row['net_cents'])];
         }
         yield [];
 
         yield array_map($t, ['طريقة الدفع', ...$breakdownHeader]);
         foreach ($report['by_method'] as $row) {
-            yield [$t(self::METHOD_LABELS[$row['key']] ?? $row['key']), $row['paid_count'], $m($row['paid_cents']), $row['refund_count'], $m($row['refund_cents']), $m($row['net_cents'])];
+            yield [$t(self::METHOD_LABELS[$row['key']] ?? $row['key']), ...$paid($row), $row['refund_count'], $m($row['refund_cents']), $m($row['net_cents'])];
         }
         yield [];
 
@@ -114,6 +125,10 @@ class ReportController extends Controller
         foreach (self::anomalyLabels() as $key => $label) {
             yield [$t($label), $report['anomalies'][$key]];
         }
+        yield [];
+
+        yield array_map($t, ['تنبيهات الخصومات', 'العدد']);
+        yield [$t(self::DISCOUNT_MISMATCH_LABEL), $report['discount_mismatches']];
     }
 
     /** @return array<string, string> */

@@ -164,6 +164,7 @@
     <div class="note">
         الإيراد يُحسب بتاريخ السداد، والاستردادات تُخصم في فترة تاريخ الاسترداد وتُنسب إلى باقة الدفعة الأصلية وطريقة دفعها. الفواتير الملغاة لا تدخل في الإيراد ولا في غير المدفوع.
         أسماء الباقات المعروضة هي أسماؤها الحالية؛ تغيير اسم باقة قد يغيّر الاسم الظاهر في التقارير السابقة، لكنه لا يغيّر المبالغ.
+        <br>{{ ReportController::DISCOUNT_NOTE }}
     </div>
 
     @if($anomalyTotal > 0)
@@ -179,9 +180,25 @@
         </div>
     @endif
 
+    @if($report['discount_mismatches'] > 0)
+        <div class="alert-warn" role="alert">
+            <strong>تنبيه الخصومات</strong>: {{ ReportController::DISCOUNT_MISMATCH_LABEL }}: {{ $report['discount_mismatches'] }}
+        </div>
+    @endif
+
     <div class="stats" aria-label="ملخص الفترة">
         <div class="stat">
-            <div class="label">إجمالي المسدد</div>
+            <div class="label">إجمالي السعر الأصلي</div>
+            <div class="value">{{ $m($report['totals']['list_cents']) }}</div>
+            <div class="hint">قبل الخصومات، لـ {{ $report['totals']['paid_count'] }} دفعة</div>
+        </div>
+        <div class="stat">
+            <div class="label">إجمالي الخصومات</div>
+            <div class="value">{{ $m($report['totals']['discount_cents']) }}</div>
+            <div class="hint">على {{ $report['totals']['discounted_count'] }} دفعة مخصومة</div>
+        </div>
+        <div class="stat">
+            <div class="label">إجمالي المسدد (بعد الخصم)</div>
             <div class="value text-success">{{ $m($report['totals']['paid_cents']) }}</div>
             <div class="hint">{{ $report['totals']['paid_count'] }} دفعة</div>
         </div>
@@ -218,7 +235,9 @@
             <tr>
                 <th>{{ $periodLabel }}</th>
                 <th class="num">دفعات</th>
-                <th class="num">المسدد</th>
+                <th class="num">السعر الأصلي</th>
+                <th class="num">الخصومات</th>
+                <th class="num">المسدد (بعد الخصم)</th>
                 <th class="num">استردادات</th>
                 <th class="num">الاستردادات</th>
                 <th class="num">الصافي</th>
@@ -231,6 +250,8 @@
                 <tr @class(['row-muted' => $p['paid_count'] + $p['refund_count'] + $p['cancelled_count'] === 0])>
                     <td>{{ $p['key'] }}</td>
                     <td class="num">{{ $p['paid_count'] }}</td>
+                    <td class="num">{{ $m($p['list_cents']) }}</td>
+                    <td class="num">{{ $m($p['discount_cents']) }} <span class="audit-note">({{ $p['discounted_count'] }})</span></td>
                     <td class="num">{{ $m($p['paid_cents']) }}</td>
                     <td class="num">{{ $p['refund_count'] }}</td>
                     <td class="num">{{ $m($p['refund_cents']) }}</td>
@@ -244,6 +265,8 @@
             <tr>
                 <td>الإجمالي</td>
                 <td class="num">{{ $report['totals']['paid_count'] }}</td>
+                <td class="num">{{ $m($report['totals']['list_cents']) }}</td>
+                <td class="num">{{ $m($report['totals']['discount_cents']) }} <span class="audit-note">({{ $report['totals']['discounted_count'] }})</span></td>
                 <td class="num">{{ $m($report['totals']['paid_cents']) }}</td>
                 <td class="num">{{ $report['totals']['refund_count'] }}</td>
                 <td class="num">{{ $m($report['totals']['refund_cents']) }}</td>
@@ -265,7 +288,9 @@
                     <thead>
                         <tr>
                             <th>{{ $key === 'by_plan' ? 'الباقة' : 'طريقة الدفع' }}</th>
-                            <th class="num">المسدد</th>
+                            <th class="num">السعر الأصلي</th>
+                            <th class="num">الخصومات</th>
+                            <th class="num">المسدد (بعد الخصم)</th>
                             <th class="num">الاستردادات</th>
                             <th class="num">الصافي</th>
                         </tr>
@@ -280,12 +305,14 @@
                                         {{ ReportController::METHOD_LABELS[$row['key']] ?? $row['key'] }}
                                     @endif
                                 </td>
+                                <td class="num">{{ $m($row['list_cents']) }}</td>
+                                <td class="num">{{ $m($row['discount_cents']) }} <span class="audit-note">({{ $row['discounted_count'] }})</span></td>
                                 <td class="num">{{ $m($row['paid_cents']) }} <span class="audit-note">({{ $row['paid_count'] }})</span></td>
                                 <td class="num">{{ $m($row['refund_cents']) }} <span class="audit-note">({{ $row['refund_count'] }})</span></td>
                                 <td class="num {{ $row['net_cents'] < 0 ? 'text-danger' : '' }}">{{ $m($row['net_cents']) }}</td>
                             </tr>
                         @empty
-                            <tr><td colspan="4">لا توجد دفعات أو استردادات في هذه الفترة.</td></tr>
+                            <tr><td colspan="6">لا توجد دفعات أو استردادات في هذه الفترة.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
