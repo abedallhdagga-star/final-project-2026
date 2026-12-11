@@ -134,8 +134,10 @@ class ReceiptAccessTest extends ReceiptTestCase
         $payment = $this->paidPayment();
         $refund = $this->refundOf($payment);
         $oldPayment = $this->paidPayment(['paid_at' => null, 'paid_by' => null, 'created_by' => null]);
+        $discounted = $this->discountedPayment();
+        $discountedRefund = $this->refundOf($discounted);
 
-        $tables = ['members', 'subscriptions', 'payments', 'refunds', 'plans', 'users', 'cash_closings', 'cash_closing_items', 'cash_closing_adjustments'];
+        $tables = ['members', 'subscriptions', 'payments', 'refunds', 'plans', 'users', 'cash_closings', 'cash_closing_items', 'cash_closing_adjustments', 'discounts', 'payment_discounts'];
         $snapshot = fn () => collect($tables)->mapWithKeys(fn ($t) => [$t => DB::table($t)->orderBy('id')->get()->toJson()])->all();
         $before = $snapshot();
 
@@ -151,6 +153,8 @@ class ReceiptAccessTest extends ReceiptTestCase
             $this->actingAs($this->cashier)->get(route('receipts.payment', [$payment, 'format' => $format]))->assertOk();
             $this->actingAs($this->admin)->get(route('receipts.payment', [$oldPayment, 'format' => $format]))->assertOk();
             $this->actingAs($this->admin)->get(route('receipts.refund', [$refund, 'format' => $format]))->assertOk();
+            $this->actingAs($this->cashier)->get(route('receipts.payment', [$discounted, 'format' => $format]))->assertOk();
+            $this->actingAs($this->admin)->get(route('receipts.refund', [$discountedRefund, 'format' => $format]))->assertOk();
         }
 
         $this->assertSame([], $writes);
@@ -191,6 +195,8 @@ class ReceiptAccessTest extends ReceiptTestCase
         $many = [$count(route('receipts.payment', $payment)), $count(route('receipts.refund', $first))];
 
         $this->assertSame($few, $many);
-        $this->assertLessThanOrEqual(8, max($many));
+        // +1 each for the discount snapshot (phase 11-3): payment 5, refund 8.
+        $this->assertLessThanOrEqual(5, $many[0]);
+        $this->assertLessThanOrEqual(8, $many[1]);
     }
 }

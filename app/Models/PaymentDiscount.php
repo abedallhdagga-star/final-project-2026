@@ -3,6 +3,9 @@
 namespace App\Models;
 
 use App\Models\Concerns\PreventsDeletion;
+use App\Support\Currency;
+use App\Support\Money;
+use App\Support\Percent;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
@@ -41,6 +44,19 @@ class PaymentDiscount extends Model
         static::updating(function (): never {
             throw new LogicException('Discount snapshots are financial history and cannot be changed.');
         });
+    }
+
+    /**
+     * The value as it was when the invoice was issued: "10%" or
+     * "5.00 ₪ شيكل" (receipts, phase 11-3).
+     */
+    public function valueLabel(): string
+    {
+        if ($this->type === 'percent') {
+            return Percent::format((int) $this->percent_bp).'%';
+        }
+
+        return Money::display(Money::parseCents((string) $this->fixed_amount)).' '.Currency::label();
     }
 
     public function payment(): BelongsTo

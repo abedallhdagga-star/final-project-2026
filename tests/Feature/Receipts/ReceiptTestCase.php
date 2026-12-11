@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Receipts;
 
+use App\Models\Discount;
 use App\Models\Member;
 use App\Models\Payment;
+use App\Models\PaymentDiscount;
 use App\Models\Plan;
 use App\Models\Refund;
 use App\Models\Subscription;
@@ -48,6 +50,31 @@ abstract class ReceiptTestCase extends TestCase
             'notes' => 'رسوم اشتراك: الباقة الشهرية', 'duration_days' => 30,
             'created_by' => $this->cashier->id, 'paid_by' => $this->cashier->id,
         ]);
+    }
+
+    /**
+     * A paid invoice issued with a discount: amount = net, and its snapshot
+     * (consistent, as the database requires), with a staff note and actor
+     * that receipts must never print.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    protected function discountedPayment(array $snapshot = [], array $attributes = []): Payment
+    {
+        $snapshot += [
+            'name' => 'خصم الطلاب', 'type' => 'percent', 'percent_bp' => 1000, 'fixed_amount' => null,
+            'list_amount' => '150.00', 'discount_amount' => '15.00', 'net_amount' => '135.00',
+        ];
+        $discount = Discount::factory()->create(['name' => $snapshot['name'], 'created_by' => $this->admin->id]);
+        $payment = $this->paidPayment($attributes + ['amount' => $snapshot['net_amount']]);
+
+        $row = new PaymentDiscount;
+        $row->forceFill($snapshot + [
+            'payment_id' => $payment->id, 'discount_id' => $discount->id, 'applied_by' => $this->cashier->id,
+            'note' => 'ملاحظة داخلية سرية',
+        ])->save();
+
+        return $payment;
     }
 
     protected function refundOf(Payment $payment, array $attributes = []): Refund

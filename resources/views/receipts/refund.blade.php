@@ -23,6 +23,9 @@
 @endsection
 
 @section('content')
+    @if($discount_mismatch)
+        <div class="notice">تنبيه: تعذّر عرض تفاصيل الخصم لهذه الدفعة. المبلغ المعروض هو المبلغ المسجّل في الفاتورة.</div>
+    @endif
     <table>
         <tbody>
             <tr><th>الدفعة الأصلية</th><td><span class="ltr">{{ ReceiptNumber::payment($payment->id) }}</span></td></tr>
@@ -32,10 +35,21 @@
             </tr>
             <tr><th>رقم العضوية</th><td><span class="ltr">{{ $member->membershipNumber() }}</span></td></tr>
             <tr><th>البيان الأصلي</th><td>{{ filled($payment->notes) ? $payment->notes : '-' }}</td></tr>
+            @if($discount)
+                {{-- From the payment's own snapshot, as it was when issued (phase 11-3). --}}
+                <tr><th>السعر الأصلي</th><td><span class="ltr">{{ $money($discount['list_cents']) }}</span> {{ Currency::label() }}</td></tr>
+                <tr><th>الخصم</th><td>{{ $discount['name'] }} (<span class="ltr">{{ $discount['value_label'] }}</span>)</td></tr>
+                <tr><th>قيمة الخصم</th><td><span class="ltr">{{ $money($discount['discount_cents']) }}</span> {{ Currency::label() }}</td></tr>
+                <tr>
+                    <th>صافي المبلغ المدفوع</th>
+                    <td><span class="ltr">{{ $money($payment_cents) }}</span> {{ Currency::label() }}</td>
+                </tr>
+            @else
             <tr>
                 <th>مبلغ الدفعة الأصلية</th>
                 <td><span class="ltr">{{ $money($payment_cents) }}</span> {{ Currency::label() }}</td>
             </tr>
+            @endif
             <tr><th>طريقة الدفع الأصلية</th><td>{{ $methodLabel($payment->payment_method) ?? $notRecorded }}</td></tr>
             <tr>
                 <th>وقت سداد الدفعة</th>
