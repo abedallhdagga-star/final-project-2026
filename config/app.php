@@ -87,6 +87,13 @@ return [
     // closing. Closing is refused until it is set.
     'cash_closing_start_date' => env('CASH_CLOSING_START_DATE'),
 
+    // Printable payment and refund receipts (phase 10). The business name
+    // printed at the top of every receipt, and the currency of every amount
+    // (an ISO code; App\Support\Currency knows its symbol and Arabic name).
+    'receipt_business_name' => env('RECEIPT_BUSINESS_NAME', 'الشركة العقارية'),
+
+    'currency' => env('APP_CURRENCY', 'ILS'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

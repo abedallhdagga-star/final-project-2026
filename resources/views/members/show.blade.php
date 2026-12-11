@@ -191,6 +191,12 @@
                         @else
                             -
                         @endif
+                        {{-- A paid invoice has a receipt, even an old one without a payment time. --}}
+                        @if($payment->status === 'paid')
+                            @can('view-payment-receipt')
+                                <div class="audit-note"><a href="{{ route('receipts.payment', $payment) }}" target="_blank" rel="noopener">طباعة إيصال الدفع</a></div>
+                            @endcan
+                        @endif
                     </td>
                     <td>
                         @if($payment->cancelled_at)
@@ -202,6 +208,9 @@
                                 من صندوق: {{ $refund->refunded_from_user_id ? $actor($refund->refundedFrom?->name) : 'غير مسجّل' }}
                                 · الوسيلة: {{ $method($refund->refund_method) }}<br>
                                 السبب: {{ $refund->reason }}
+                                @can('view-refund-receipt')
+                                    <br><a href="{{ route('receipts.refund', $refund) }}" target="_blank" rel="noopener">طباعة إيصال الاسترداد</a>
+                                @endcan
                             </div>
                         @endforeach
                         @if(! $payment->cancelled_at && $payment->refunds->isEmpty())

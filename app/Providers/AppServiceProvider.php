@@ -70,6 +70,12 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('view-cash-closings', $admin);
         Gate::define('close-cash-for-others', $admin);
         Gate::define('approve-cash-closing', $admin);
+        // Printable receipts (read only). A payment receipt is for every staff
+        // member, like the member details page that already lists every
+        // invoice; a refund receipt is for admins only. A deleted member's
+        // receipts need view-deleted-members too (checked in the controller).
+        Gate::define('view-payment-receipt', $staff);
+        Gate::define('view-refund-receipt', $admin);
         Gate::define('view-cash-closing', fn (User $user, CashClosing $closing): bool => $user->isActive()
             && ($user->isAdmin() || $closing->user_id === $user->id));
     }
