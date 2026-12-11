@@ -4,10 +4,12 @@ use App\Exceptions\BusinessRuleException;
 use App\Exceptions\UnexpectedErrorHandling;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsurePasswordIsChanged;
+use App\Http\Middleware\SetLocale;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\StartSession;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -18,6 +20,13 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo(fn () => route('login'));
         $middleware->redirectUsersTo(fn () => route('dashboard'));
+        // The interface language: right after StartSession (it reads the
+        // session) and before the CSRF check, so a 419 page is in the
+        // chosen language too.
+        $middleware->web(replace: [
+            StartSession::class => [StartSession::class, SetLocale::class],
+        ]);
+
         $middleware->alias([
             'active' => EnsureAccountIsActive::class,
             'password.changed' => EnsurePasswordIsChanged::class,
