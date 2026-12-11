@@ -129,12 +129,16 @@ class AccessControlTest extends TestCase
         $this->actingAs(User::factory()->cashier()->create())->get('/')
             ->assertOk()
             ->assertDontSee('إضافة مشترك جديد')
-            ->assertDontSee(route('members.store'), false)
+            // The add-member form posts to /members; the dashboard now also
+            // links to the member search on the same URL (GET), so check
+            // for the form itself.
+            ->assertDontSee('method="POST" action="'.route('members.store').'"', false)
             ->assertSee('إنشاء اشتراك جديد');
 
         $this->actingAs(User::factory()->admin()->create())->get('/')
             ->assertOk()
-            ->assertSee('إضافة مشترك جديد');
+            ->assertSee('إضافة مشترك جديد')
+            ->assertSee('method="POST" action="'.route('members.store').'"', false);
     }
 
     public function test_freeze_buttons_are_hidden_from_cashiers(): void

@@ -3,9 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\Member;
+use App\Services\MemberProfileService;
+use App\Services\MemberSearchService;
 use App\Services\MemberService;
+use App\Support\MemberSearch;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 class MemberController extends Controller
@@ -14,9 +20,69 @@ class MemberController extends Controller
         private readonly MemberService $memberService
     ) {}
 
-    public function index(): RedirectResponse
+    /**
+     * Member search (read only). Invalid input shows the page with the
+     * error instead of redirecting back (a GET has nowhere to go back to)
+     * and runs no member query. The search text is never logged.
+     */
+    public function index(Request $request, MemberSearchService $searchService): Response
     {
-        return redirect()->route('dashboard');
+        $validator = Validator::make($request->query(), [
+            'q' => ['nullable', 'string', 'max:'.MemberSearch::MAX_LENGTH],
+            'status' => ['nullable', Rule::in(MemberSearchService::STATUS_FILTERS)],
+            'deleted' => ['nullable', Rule::in(['0', '1'])],
+        ], [
+            'q.max' => 'نص البحث طويل جداً، الحد الأقصى '.MemberSearch::MAX_LENGTH.' حرف.',
+            'q.string' => 'نص البحث غير صالح.',
+            'status.in' => 'فلتر الحالة غير صالح.',
+            'deleted.in' => 'خيار عرض المحذوفين غير صالح.',
+        ]);
+
+        $withDeleted = $request->query('deleted') === '1';
+
+        // Deleted members are for admins only; the option is checked here,
+        // not just hidden in the form.
+        if ($withDeleted && Gate::denies('view-deleted-members')) {
+            abort(403);
+        }
+
+        $q = is_string($request->query('q')) ? $request->query('q') : '';
+        $status = is_string($request->query('status')) && in_array($request->query('status'), MemberSearchService::STATUS_FILTERS, true)
+            ? $request->query('status')
+            : 'all';
+
+        $search = MemberSearch::fromInput($q);
+        $errors = $validator->fails() ? $validator->errors()->all() : (array) $search->error;
+
+        $members = $errors === [] ? $searchService->search($search, $status, $withDeleted) : null;
+
+        return response()->view('members.index', [
+            'members' => $members,
+            'q' => $q,
+            'status' => $status,
+            'withDeleted' => $withDeleted,
+            'searchErrors' => $errors,
+        ], $errors === [] ? 200 : 422);
+    }
+
+    /**
+     * Member details (read only). The route binds deleted members too:
+     * admins see them marked as deleted, anyone else gets a 404, as if
+     * the member did not exist.
+     */
+    public function show(Member $member, MemberProfileService $profiles): Response
+    {
+        if ($member->trashed() && Gate::denies('view-deleted-members')) {
+            abort(404);
+        }
+
+        return response()->view('members.show', [
+            'member' => $member,
+            'summary' => $profiles->summary($member, withRefunds: Gate::allows('view-reports')),
+            'subscriptions' => $profiles->subscriptions($member),
+            'payments' => $profiles->payments($member),
+            'timeline' => $profiles->timeline($member),
+        ]);
     }
 
     public function store(Request $request): RedirectResponse

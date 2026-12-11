@@ -85,6 +85,9 @@
         <div class="user-box">
             <span>{{ auth()->user()->name }}</span>
             <span class="badge">{{ auth()->user()->roleLabel() }}</span>
+            @can('view-members')
+                <a class="btn-plain topbar-link" href="{{ route('members.index') }}">البحث عن المشتركين</a>
+            @endcan
             @can('view-reports')
                 <a class="btn-plain topbar-link" href="{{ route('reports.index') }}">التقارير المالية</a>
             @endcan
@@ -293,6 +296,9 @@
     </table>
 
     <h3>المشتركون وحالة المستحقات</h3>
+    @can('view-members')
+        <p><a href="{{ route('members.index') }}">ابحث عن مشترك بالاسم أو الجوال أو رقم العضوية، واعرض تفاصيله الكاملة</a></p>
+    @endcan
     <table>
         <thead>
             <tr>
@@ -308,7 +314,13 @@
         <tbody>
             @forelse($members as $member)
                 <tr>
-                    <td>{{ $member->name }}</td>
+                    <td>
+                        @can('view-members')
+                            <a href="{{ route('members.show', $member) }}">{{ $member->name }}</a>
+                        @else
+                            {{ $member->name }}
+                        @endcan
+                    </td>
                     <td>{{ $member->phone }}</td>
                     <td>
                         <span class="{{ $member->isActive() ? 'text-success' : 'text-danger' }}">{{ $member->statusLabel() }}</span>

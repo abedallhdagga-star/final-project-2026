@@ -4,6 +4,9 @@
             <span>{{ auth()->user()->name }}</span>
             <span class="badge">{{ auth()->user()->roleLabel() }}</span>
             <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
+            @can('view-members')
+                <a class="btn-plain topbar-link" href="{{ route('members.index') }}">البحث عن المشتركين</a>
+            @endcan
             @can('close-own-cash')
                 <a class="btn-plain topbar-link" href="{{ route('cash-closing.own') }}">إغلاق الصندوق</a>
             @endcan

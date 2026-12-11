@@ -48,6 +48,9 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('create-member', $admin);
         Gate::define('manage-members', $admin); // edit and delete
         Gate::define('change-member-status', $staff); // deactivate / reactivate
+        Gate::define('view-members', $staff); // member search and details page (read only)
+        Gate::define('view-deleted-members', $admin); // soft-deleted members in search and details (read only)
+        Gate::define('view-member-email', $admin); // email on the details page
         Gate::define('manage-plans', $admin); // add, edit, activate/deactivate, delete unused
         Gate::define('create-subscription', $staff);
         Gate::define('renew-subscription', $staff);

@@ -38,7 +38,17 @@ Route::middleware(['auth', 'auth.session', 'active', 'password.changed'])->group
         ->middleware('can:view-dashboard')
         ->name('dashboard');
 
-    Route::get('/members', [MemberController::class, 'index'])->name('members.index');
+    // Member search and details: read only, every staff member. Deleted
+    // members are shown to admins only (view-deleted-members, checked in
+    // the controller); the details route binds them so that check can run.
+    Route::get('/members', [MemberController::class, 'index'])
+        ->middleware('can:view-members')
+        ->name('members.index');
+    Route::get('/members/{member}', [MemberController::class, 'show'])
+        ->middleware('can:view-members')
+        ->whereNumber('member')
+        ->withTrashed()
+        ->name('members.show');
 
     // Financial reports: read only, admins only.
     Route::get('/reports', [ReportController::class, 'index'])

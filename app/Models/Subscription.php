@@ -15,6 +15,15 @@ class Subscription extends Model
     /** @use HasFactory<SubscriptionFactory> */
     use HasFactory, PreventsDeletion;
 
+    /** Arabic labels for the status values (the stored values stay English). */
+    public const STATUS_LABELS = [
+        'pending' => 'بانتظار الدفع',
+        'active' => 'نشط',
+        'frozen' => 'مجمّد',
+        'expired' => 'منتهي',
+        'cancelled' => 'ملغى',
+    ];
+
     protected $fillable = [
         'member_id',
         'plan_id',

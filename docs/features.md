@@ -37,7 +37,8 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
 | POST | `/login` | `login.store` | `Auth\LoginController@store` | guests, 5 failed tries/min | [Login](#0-staff-login-and-roles) |
 | POST | `/logout` | `logout` | `Auth\LoginController@destroy` | staff | [Login](#0-staff-login-and-roles) |
 | GET | `/` | `dashboard` | `DashboardController@index` | admin, cashier | [Dashboard](#1-dashboard) |
-| GET | `/members` | `members.index` | `MemberController@index` (redirects to `/`) | admin, cashier | [Members](#2-member-management) |
+| GET | `/members` | `members.index` | `MemberController@index` (search) | admin, cashier (deleted members: admin only) | [Member search](#13-member-search-and-details) |
+| GET | `/members/{member}` | `members.show` | `MemberController@show` (details, read only) | admin, cashier (deleted members: admin only, 404 otherwise) | [Member details](#13-member-search-and-details) |
 | POST | `/members` | `members.store` | `MemberController@store` | admin only | [Members](#2-member-management) |
 | PUT | `/members/{member}` | `members.update` | `MemberController@update` | admin only | [Members](#2-member-management) |
 | POST | `/members/{member}/status` | `members.status` | `MemberController@updateStatus` | admin, cashier | [Members](#2-member-management) |
@@ -137,10 +138,10 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 **Notes.**
 - **Summary cards** (not paginated): member count, active subscriptions (with frozen and pending counts out of the total), unpaid invoices (count and amount) and paid payments (count and amount, labelled "إجمالي الدفعات المسددة قبل الاستردادات": the same calculation as before, refunds are not subtracted). Admins also see "صافي الإيراد" = that paid total − the total of all refunds, computed in whole cents (it can be negative), with a link to the financial reports; cashiers don't see it, and the refunds query only runs for admins. They come from SQL aggregates: `COUNT(*)` grouped by subscription status, and `COUNT(*), SUM(amount)` grouped by payment status. The member count reuses the members paginator's count. `refunded` payments aren't counted in either amount. Both roles see the cards. Amounts are shown with 2 decimals; on SQLite, `SUM` of a decimal column is calculated in floating point and rounded to 2 decimals.
-- **Pagination** happens in the database (`LIMIT 15 OFFSET …` plus one `COUNT` per table). Links show Previous/Next, numbered pages around the current one, and the first and last page. Each link keeps the other tables' page numbers (`withQueryString`). There's no search or filter on the dashboard yet.
+- **Pagination** happens in the database (`LIMIT 15 OFFSET …` plus one `COUNT` per table). Links show Previous/Next, numbered pages around the current one, and the first and last page. Each link keeps the other tables' page numbers (`withQueryString`). The dashboard has no search or filter itself: member search is its own page, `/members` (section 13), linked from the top bar and above the members table; each member's name links to their details page.
 - **No N+1 queries:** the unpaid total per member is computed in the members query (`withSum(... as unpaid_amount)`, which follows the same rule as `Member::unpaidAmount()`). Subscriptions eager-load `member:id,name`, `plan:id,name,max_freeze_days` and `cancelledBy:id,name`, and payments eager-load `member:id,name`, `subscription:id,status`, `cancelledBy:id,name` `refunds.refundedBy:id,name` and `refunds.refundedFrom:id,name`. `@can` checks in the rows don't run queries.
 - **Query count:** the dashboard runs at most 22 queries for cashiers and 24 for admins (the refunds total and the list of active staff for the refund form's "from whose drawer" field; the refund drawer eager load adds 1 for both roles when the page shows refunds; before phase 7 it was 21 and 22) whatever the number of rows; the 3 eager loads of who created a subscription, issued an invoice and recorded its payment only run when the page shows records that have them (13 before cancellations and refunds added 5 eager loads) (measured with 10, 50 and 200 members, each with 1 subscription and 2 payments). Before #6 it loaded every row and ran 2 extra queries per member: 32, 112 and 412 queries for 10, 50 and 200 members. `DashboardTest::test_query_count_does_not_grow_with_the_number_of_rows` checks the count stays the same (and ≤ 24) when going from 3 to 43 members, each with refunds and a cancelled subscription and invoice.
-- The "create subscription" member list still loads every member (only `id`, `name` and `phone`, in one query), and only for users who can see that form. A search box would be the next step for very large member lists.
+- The "create subscription" member list still loads every member (only `id`, `name` and `phone`, in one query), and only for users who can see that form. It was left as it is in phase 8 (owner's decision); the member search page doesn't replace it.
 - Buttons are shown by permission and by status: "freeze" only for `active` subscriptions, "unfreeze" only for `frozen` ones, and the payment form only for `unpaid` payments.
 
 ## 2. Member management
@@ -535,6 +536,55 @@ Cancellations and refunds already record `cancelled_by` and `refunded_by` (phase
 
 **Migrations.** `000012` only adds the two nullable columns to `refunds` (on SQLite with `ALTER TABLE ADD COLUMN ... REFERENCES`, no rebuild); no existing row changes. `000013` creates the three tables and their triggers. Both roll back only when no data uses them (outside the `testing` environment the rollback is refused, changing nothing).
 
+## 13. Member search and details
+
+**Description.** `/members` searches members by name, phone or membership number, with a status filter; `/members/{member}` shows one member's details, read only: personal data, current subscription, dues, every subscription, invoice, payment, cancellation and refund, and a timeline of the recorded operations. Both pages are Arabic, RTL, and use the same styles and top bar as the cash closing pages.
+
+**Routes.** `GET /members` (`members.index`, `can:view-members`), `GET /members/{member}` (`members.show`, `can:view-members`, numeric ids only, binds soft-deleted members so the controller can decide). Both run inside the `auth`, `auth.session`, `active`, `password.changed` group.
+
+**Files.**
+- `app/Support/SearchText.php` (normalisation in PHP and the matching SQL), `app/Support/MemberSearch.php` (how a search text is read)
+- `app/Services/MemberSearchService.php`, `app/Services/MemberProfileService.php` (read only)
+- `app/Http/Controllers/MemberController.php` (`index`, `show`)
+- `resources/views/members/index.blade.php`, `resources/views/members/show.blade.php`
+- Gates `view-members` (staff), `view-deleted-members` and `view-member-email` (admins) in `AppServiceProvider`; `Subscription::STATUS_LABELS`, `Payment::STATUS_LABELS`, `Member::membershipNumber()`
+- `tests/Unit/SearchTextTest.php`, `tests/Feature/Http/MemberSearchTest.php`, `tests/Feature/Http/MemberDetailsTest.php`
+
+**Membership number.** It is `members.id`, shown as `#000123` (6 digits, zero padded). There is no separate column.
+
+**How the search text is read** (`MemberSearch::fromInput`, after `trim`, Arabic-Indic `٠-٩` and Persian `۰-۹` digits turned into `0-9`):
+- empty: no text filter (filters only);
+- `#123`, `#000123`, `M-123`, `m-123`: exactly that membership number and nothing else;
+- digits only once spaces and dashes are removed, 3 or more: part of the phone number (the stored phone is compared with its spaces and dashes removed and its Arabic/Persian digits turned into 0-9) **or** exactly that membership number; 1 or 2 digits are refused with an Arabic message;
+- anything else: part of the name after normalisation, at least 2 characters after it;
+- more than 100 characters: refused. Invalid input (also a bad `status` or `deleted` value, or an array) shows the page with the Arabic error, status 422, and runs no member query (a GET has nowhere to redirect back to).
+
+**Name normalisation** is applied the same way to the search text (PHP) and to `members.name` (SQL, `LOWER` then nested `REPLACE`, standard on all three databases): `أ إ آ ٱ → ا`, `ة → ه`, `ى → ي`, `ؤ → و`, `ئ → ي`, harakat (U+064B–U+0652), superscript alef (U+0670) and tatweel (U+0640) removed, Latin letters lower-cased. Stored names are never changed and there is no extra column (owner's decision), so a name search is a full scan of `members` (no index can serve `LIKE '%…%'` on an expression). That is fine for a single gym's member list; a normalised indexed column would be the next step for very large lists.
+
+Per database:
+- **SQLite**: `LOWER` changes ASCII letters only, so `john` finds `John`, but a non-ASCII Latin letter (`É`) matches only in the same case. Arabic has no case. `LIKE` is case-insensitive for ASCII anyway.
+- **PostgreSQL**: `LIKE` is case-sensitive, so both sides are lower-cased; `LOWER` handles all Unicode letters.
+- **MySQL** (`utf8mb4_unicode_ci`): `LIKE` follows the collation, which already ignores case (and treats some Arabic forms as equal). The explicit folding gives the same results as the other two databases for the cases above; the collation can only add matches, never remove them.
+- `LIKE` wildcards in the text are escaped with `!` as the escape character (`LIKE ? ESCAPE '!'`): `%`, `_` and `!` are matched literally, and a backslash is an ordinary character. `!` is used instead of `\` because a backslash means different things in MySQL and PostgreSQL string literals. Every value is a binding; the SQL expressions contain only constants and trusted column names.
+- The tests run on all three (SQLite in memory locally and in CI; PostgreSQL 16 and MySQL in CI's `databases` job).
+
+**Filters.** Status: all, active, inactive, has dues (an `unpaid` invoice). "Show deleted" (`deleted=1`) is offered to admins only and checked on the server: a cashier who sends it gets 403. Deleted members are never in a cashier's results, whatever the text, including `#id`.
+
+**Results.** Membership number, name (with a "محذوف" badge for deleted members, admins only), phone, status, unpaid dues in cents (`SUM` of `ROUND(amount*100)` as an integer, `Money::sumCentsSql`), the latest subscription's status in Arabic, and a details link. No email. Order: for a digit search, an exact membership number or exact phone (separators ignored) first; then by name, then by id, so the order is total and pages never repeat or skip a member. 15 per page (`page`), links keep `q`, `status` and `deleted`, and the form (GET, no page field) starts a new search on page 1. No results: an Arabic message with the text (escaped) and a "مسح البحث" link.
+
+**Query count.** Session and user, one `COUNT` and one `SELECT` (the dues and latest subscription are correlated subqueries), whatever the number of members.
+
+**Details page, by role.**
+- Header: name, membership number, phone, status, date added. Email: admins only (`view-member-email`; a cashier sees it nowhere on the page). Deleted members: admins see a "محذوف" badge, the deletion date and a read-only note; for anyone else the page is a 404, as if the member did not exist. A missing id is a 404.
+- Summary: the current subscription (newest `active`, `frozen` or `pending`) with its plan, dates and days left (active only: today and the `ends_at` day both count, matching expiry), unpaid total and count with the note that dues block new subscriptions and renewals, the paid total. Refunded total: admins only (`view-reports`, like the dashboard's net revenue card; the query isn't run for cashiers). Every total is in whole cents.
+- Subscriptions (10 per page, `subscriptions_page`): current ones first, then newest first; plan, Arabic status, dates, frozen days used out of the plan's allowance, creator, cancellation time, actor and reason.
+- Invoices (15 per page, `payments_page`): number, plan, amount, the duration stored on the invoice (`payments.duration_days`, never the plan's current duration), Arabic status, method, issue time and issuer, payment time and who recorded it, cancellation, and each refund with amount, time, who refunded, whose drawer and which method. Old refunds with no drawer or method show "غير مسجّل" (never the payment's method). Cashiers see these, as they already do on the dashboard.
+- Timeline (20 per page, `events_page`, newest first): only events the database proves: subscription created (`subscriptions.created_at`/`created_by`), invoice issued (`payments.created_at`/`created_by`), invoice paid (`paid_at`/`paid_by`), invoice cancelled, subscription cancelled, refund. One `UNION ALL` paginated in SQL with the actor's name joined in; ties are broken by event kind and record id. A NULL actor is shown as "غير مسجّل". Deactivation, edits, freezes and deletions have no stored history and are not shown.
+- No action buttons: the page has no form except sign-out. Deleted members can't be changed anyway: the write routes don't bind soft-deleted members (404).
+- Times are shown in `report_timezone` (Africa/Cairo), like the cash closing pages.
+- Query count: fixed, 22 for admins and 21 for cashiers in the tests (including session and user; the refunded total is the admin's extra query), at most one less when a page has no record for one of the eager loads; it never grows with the member's history (`MemberDetailsTest`).
+- The page never writes (a test compares every table before and after).
+
 ## Production settings
 
 These are deployment settings in the server's `.env`. They are not forced on local development (which usually runs over plain HTTP), and the app's code doesn't change them.
@@ -581,7 +631,8 @@ These are gaps found in the code, listed so nobody assumes they exist:
 
 - No password recovery by email (owner's decision for now): an admin sets a new password, which must be changed at the next sign-in.
 - No sign-in log (who signed in, when, from where).
-- No search or filters on the dashboard (financial reports are on their own page, see section 9).
+- No search or filters on the dashboard itself (member search is `/members`, section 13; financial reports are on their own page, section 9).
+- No history of member deactivation/reactivation, edits, freezes and unfreezes, or deletion actor: only the current state is stored, so the member page's timeline doesn't show them (a full operations log is left for a later phase).
 - No English translation files; all strings are hard-coded Arabic.
 
 ## Tests
@@ -608,6 +659,9 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Http/InvoiceDurationTest.php` | Invoice duration fixed at creation: an invoice made at 30 days still grants 30 after the plan changes to 60; invoices made after the change grant 60; pay-now and renewal invoices; several edits don't change earlier invoices; paid invoices and past subscriptions untouched; forged `duration_days`/date fields on the create and pay forms ignored; the model refuses to change the duration; an invoice without a duration is refused, not paid with the current plan duration |
 | `tests/Feature/Database/InvoiceDurationMigrationTest.php` | The duration migration on old data: only unpaid invoices of a subscription get their plan's duration, every other row and column identical; stops without any change when a pending subscription's dates disagree with its plan; `down()`/`up()` keep rows, the status CHECK, RESTRICT foreign keys and the delete trigger |
 | `tests/Feature/Console/ExpireSubscriptionsTest.php` | Automatic expiry: active through the whole end date, expired the day after, never earlier (checked at day boundaries), only `active` rows change, second run changes nothing, no dates or payments touched, renewal of an expired subscription, count-only log, hourly schedule with `withoutOverlapping`/`onOneServer`, `--isolated` |
+| `tests/Unit/SearchTextTest.php` | Arabic letter folding (each rule), harakat, superscript alef, tatweel, case, spaces; Arabic-Indic and Persian digits; phone separators; LIKE escaping (`%`, `_`, `!`, backslash); the SQL uses only `REPLACE`/`LOWER` and refuses untrusted column names; how a text is read (empty, `#`/`M-` numbers, 3+ digits, too few digits, 2-letter minimum after normalisation, 100-character maximum, mixed text) |
+| `tests/Feature/Http/MemberSearchTest.php` | Member search on the real driver: full and partial Arabic names, every letter variant both ways, harakat and tatweel stored or searched, English in any case, phone parts with spaces/dashes, Arabic/Persian digits typed or stored, exact matches first, `#123`/`M-123`, no results, 35 similar names over 3 pages with no gap or repeat, links keeping filters, `%`/`_`/backslash/`!` literal, empty/1-letter/2-digit/101-character/bad filter input (422, no search), status filters, deleted members (cashier never, 403 on the option; admin on request with badge), HTML escaping, SQL as data, nothing logged, fixed query count, guest/deactivated/forced password change, dashboard link |
+| `tests/Feature/Http/MemberDetailsTest.php` | Member details: admin and cashier views, guest/deactivated/forced password change, email and refunded total for admins only, deleted member 404 for cashiers and read-only for admins (write routes 404), missing member 404, current and past subscriptions with Arabic statuses and days left, invoice duration from the invoice after a plan change, paid/unpaid/cancelled invoices with actors, new and old refunds (no guessed drawer or method), exact cents matching `Member::unpaidAmount()`, NULL actors as "غير مسجّل", timeline content and order, no table changes, no action forms and server refusals, query count not growing, pagination of long histories |
 | `tests/Feature/DashboardTest.php` | Seeded data, unpaid totals (matching `Member::unpaidAmount()` / `hasUnpaidDues()`), database pagination for all 3 tables, numbered links that keep the other tables' pages, summary statistics (including decimals and an empty database), net revenue card for admins only (and negative), cashier view, query count independent of row count |
 | `tests/Feature/Reports/FinancialReportServiceTest.php` | Report figures: Egypt DST days (24 April 2026 = 23 h, 29 October 2026 = 25 h) for payments, refunds and cancellations, a whole-year check against per-row conversion, local month/year edges, half-open ranges, empty periods, exact cents (30 × 0.10, 99,999,999.99), refunds in their own period and negative net, several refunds counted once, attribution to the original plan and method, plan rename, cancelled invoices apart, the two unpaid figures, anomalies excluded and unchanged, fixed query count (9) |
 | `tests/Feature/Reports/ReportPageTest.php` | Guests to login, cashiers 403 on page and CSV, read-only routes (405), Arabic RTL page without member data, anomaly warning, default ranges, Arabic validation errors (end before start, 1-year and 10-year limits, bad dates and type), longest allowed ranges, CSV file content (BOM, header, rows, numbers, negative net) and formula-injection protection |
