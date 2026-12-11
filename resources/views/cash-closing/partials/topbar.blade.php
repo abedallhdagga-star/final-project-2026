@@ -7,6 +7,9 @@
             @can('view-members')
                 <a class="btn-plain topbar-link" href="{{ route('members.index') }}">البحث عن المشتركين</a>
             @endcan
+            @can('view-subscription-alerts')
+                <a class="btn-plain topbar-link" href="{{ route('subscription-alerts.index') }}">تنبيهات الاشتراكات</a>
+            @endcan
             @can('close-own-cash')
                 <a class="btn-plain topbar-link" href="{{ route('cash-closing.own') }}">إغلاق الصندوق</a>
             @endcan

@@ -10,6 +10,7 @@ use App\Http\Controllers\PlanController;
 use App\Http\Controllers\RefundController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\StaffController;
+use App\Http\Controllers\SubscriptionAlertController;
 use App\Http\Controllers\SubscriptionController;
 use Illuminate\Support\Facades\Route;
 
@@ -49,6 +50,12 @@ Route::middleware(['auth', 'auth.session', 'active', 'password.changed'])->group
         ->whereNumber('member')
         ->withTrashed()
         ->name('members.show');
+
+    // Subscriptions ending soon / ended without renewal: read only, every
+    // staff member (phase 9A). No action forms on the page.
+    Route::get('/subscription-alerts', [SubscriptionAlertController::class, 'index'])
+        ->middleware('can:view-subscription-alerts')
+        ->name('subscription-alerts.index');
 
     // Financial reports: read only, admins only.
     Route::get('/reports', [ReportController::class, 'index'])

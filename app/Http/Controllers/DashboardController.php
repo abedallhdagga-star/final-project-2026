@@ -8,6 +8,7 @@ use App\Models\Plan;
 use App\Models\Refund;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Services\SubscriptionAlertService;
 use App\Support\Money;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
@@ -57,27 +58,35 @@ class DashboardController extends Controller
             ? User::query()->where('is_active', true)->orderBy('name')->get(['id', 'name'])
             : collect();
 
-        $stats = $this->statistics(memberCount: $members->total());
+        [$stats, $endingSoon] = $this->statistics(memberCount: $members->total());
 
-        return view('dashboard', compact('stats', 'members', 'memberOptions', 'plans', 'visiblePlans', 'subscriptions', 'payments', 'refundSources'));
+        return view('dashboard', compact('stats', 'endingSoon', 'members', 'memberOptions', 'plans', 'visiblePlans', 'subscriptions', 'payments', 'refundSources'));
     }
 
     /**
      * Totals for the summary cards, computed in SQL (COUNT / SUM with
      * GROUP BY): two queries whatever the number of rows, plus one for the
      * refunds total when the user can see the reports (admins). The member
-     * count reuses the members paginator's COUNT query.
+     * count reuses the members paginator's COUNT query. The "ending soon"
+     * card (phase 9A) is returned apart: [count, days].
      *
-     * @return array{members: int, subscriptions: int, subscriptions_by_status: array<string, int>, unpaid_count: int, unpaid_amount: float, paid_count: int, paid_amount: float, paid_cents: int, refunded_cents: int|null, net_cents: int|null}
+     * @return array{0: array{members: int, subscriptions: int, subscriptions_by_status: array<string, int>, unpaid_count: int, unpaid_amount: float, paid_count: int, paid_amount: float, paid_cents: int, refunded_cents: int|null, net_cents: int|null}, 1: array{count: int, days: int}}
      */
     private function statistics(int $memberCount): array
     {
-        $subscriptionsByStatus = Subscription::query()
-            ->selectRaw('status, COUNT(*) as aggregate')
+        // The "ending soon" card is a conditional SUM in this same query
+        // (no query of its own; same rules as the alerts page).
+        $alertDays = SubscriptionAlertService::defaultDays();
+        [$endingSoonSql, $endingSoonBindings] = SubscriptionAlertService::endingSoonCountSql($alertDays);
+        $subscriptionRows = Subscription::query()
+            ->selectRaw('status, COUNT(*) as aggregate, '.$endingSoonSql.' as ending_soon', $endingSoonBindings)
             ->groupBy('status')
+            ->get();
+        $subscriptionsByStatus = $subscriptionRows
             ->pluck('aggregate', 'status')
             ->map(fn ($count) => (int) $count)
             ->all();
+        $endingSoon = (int) $subscriptionRows->sum(fn ($row) => (int) $row->ending_soon);
 
         $payments = Payment::query()
             ->selectRaw('status, COUNT(*) as count, SUM(amount) as total, '.Money::sumCentsSql('amount').' as cents')
@@ -92,7 +101,7 @@ class DashboardController extends Controller
             ? Money::cents(Refund::query()->selectRaw(Money::sumCentsSql('amount').' as cents')->value('cents'))
             : null;
 
-        return [
+        $stats = [
             'members' => $memberCount, // the paginator already counted them
             'subscriptions' => array_sum($subscriptionsByStatus),
             'subscriptions_by_status' => $subscriptionsByStatus,
@@ -104,5 +113,7 @@ class DashboardController extends Controller
             'refunded_cents' => $refundedCents,
             'net_cents' => $refundedCents === null ? null : $paidCents - $refundedCents,
         ];
+
+        return [$stats, ['count' => $endingSoon, 'days' => $alertDays]];
     }
 }
