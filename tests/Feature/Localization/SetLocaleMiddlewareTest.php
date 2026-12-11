@@ -121,7 +121,7 @@ class SetLocaleMiddlewareTest extends StaffTestCase
             $this->assertSame($without, $with, $uri);
             // The only writes are the framework saving the session row.
             foreach ($with as $sql) {
-                if (! str_contains($sql, '"sessions"')) {
+                if (! preg_match('/[`"\[]?sessions[`"\]]?\s/', $sql)) { // any driver's identifier quoting
                     $this->assertDoesNotMatchRegularExpression('/^\s*(insert|update|delete|replace)\b/i', $sql, $uri);
                 }
             }
