@@ -5,6 +5,7 @@ namespace Tests\Feature\Database;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
+use Tests\Feature\Database\Concerns\WithoutPaymentDiscounts;
 use Tests\TestCase;
 
 /**
@@ -13,7 +14,7 @@ use Tests\TestCase;
  */
 class PreventDeletesMigrationTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseMigrations, WithoutPaymentDiscounts;
 
     private function migration(string $file): Migration
     {

@@ -11,6 +11,7 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Services\DiscountService;
 use App\Services\PlanService;
+use App\Services\SubscriptionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -18,8 +19,9 @@ use Tests\TestCase;
 
 /**
  * The discount catalogue (phase 11-1): rules on the locked rows, the
- * actors, local business dates (Asia/Hebron), the protection points for
- * used discounts, and plans that discounts point at.
+ * actors, local business dates (Asia/Hebron), the protection of used
+ * discounts (used by an invoice, phase 11-2), and plans that discounts
+ * point at.
  */
 class DiscountServiceTest extends TestCase
 {
@@ -212,19 +214,20 @@ class DiscountServiceTest extends TestCase
         $this->assertSame(0, Discount::count());
     }
 
+    /** Issue an invoice with the discount (phase 11-2), which makes it used. */
+    private function use(Discount $discount, Plan $plan): void
+    {
+        app(SubscriptionService::class)->createSubscription(Member::factory()->create(), $plan, $this->admin, discountId: $discount->id);
+        $this->assertTrue($discount->fresh()->isUsed());
+    }
+
     public function test_the_service_protects_a_used_discount(): void
     {
         $plan = Plan::factory()->create(['price' => '50.00']);
         $discount = $this->create(['plan_id' => $plan->id, 'percent' => '10']);
-        // Phase 11-2 answers isUsed() from the invoice snapshots; here a
-        // service that reports every discount as used stands in for that.
-        $service = new class extends DiscountService
-        {
-            protected function isUsed(Discount $discount): bool
-            {
-                return true;
-            }
-        };
+        $this->assertFalse($discount->isUsed());
+        $this->use($discount, $plan);
+        $service = $this->service();
         $base = ['name' => 'خصم الطلاب', 'type' => 'percent', 'percent' => '10', 'plan_id' => $plan->id];
 
         foreach ([
@@ -244,27 +247,37 @@ class DiscountServiceTest extends TestCase
         $this->assertSame(1, Discount::count());
     }
 
-    public function test_the_model_refuses_to_delete_a_used_discount_or_change_its_creator(): void
+    public function test_the_model_refuses_to_delete_a_used_discount_or_change_its_value_or_creator(): void
     {
-        $discount = $this->create();
+        $plan = Plan::factory()->create(['price' => '50.00']);
+        $discount = $this->create(['plan_id' => $plan->id]);
+        $this->use($discount, $plan);
 
-        $used = new class extends Discount
-        {
-            protected $table = 'discounts';
-
-            public function isUsed(): bool
-            {
-                return true;
-            }
-        };
-        $row = $used->newQuery()->findOrFail($discount->id);
         try {
-            $row->delete();
+            $discount->fresh()->delete();
             $this->fail('A used discount was deleted.');
         } catch (LogicException $e) {
             $this->assertSame('Discounts that were used on invoices cannot be deleted.', $e->getMessage());
         }
         $this->assertSame(1, Discount::count());
+
+        foreach ([
+            ['type' => 'fixed', 'percent_bp' => null, 'fixed_amount' => '5.00'],
+            ['percent_bp' => 1001],
+            ['plan_id' => null],
+        ] as $change) {
+            try {
+                $discount->fresh()->forceFill($change)->save();
+                $this->fail('A used discount changed its value: '.json_encode($change));
+            } catch (LogicException $e) {
+                $this->assertSame('The type, value and plan of a discount used on invoices cannot be changed.', $e->getMessage());
+            }
+        }
+        $this->assertSame([1000, $plan->id], [$discount->fresh()->percent_bp, $discount->fresh()->plan_id]);
+
+        // The name and the status still change through the model.
+        $discount->fresh()->forceFill(['name' => 'اسم جديد', 'is_active' => false])->save();
+        $this->assertSame('اسم جديد', $discount->fresh()->name);
 
         $this->expectException(LogicException::class);
         $discount->fresh()->forceFill(['created_by' => User::factory()->admin()->create()->id])->save();

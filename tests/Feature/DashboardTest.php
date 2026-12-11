@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\DashboardController;
+use App\Models\Discount;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
@@ -72,7 +73,11 @@ class DashboardTest extends TestCase
 
         $staff = User::factory()->cashier()->create();
 
-        $seed = function (int $members) use ($plan, $staff): void {
+        $seed = function (int $members) use ($plan, $staff, $user): void {
+            // The discount selects (phase 11-2) come from one query with the
+            // plan name joined in.
+            Discount::factory()->count(2)->forPlan($plan)->create(['created_by' => $user->id]);
+            Discount::factory()->create(['created_by' => $user->id]);
             Member::factory()->count($members)->create()->each(function (Member $member) use ($plan, $staff) {
                 $subscription = Subscription::factory()->for($member)->for($plan)->create(['status' => 'active', 'created_by' => $staff->id]);
                 // Who issued and who collected each invoice is eager loaded too.
@@ -108,7 +113,8 @@ class DashboardTest extends TestCase
         $many = $this->withoutListeners($count);
 
         $this->assertSame($few, $many, "Dashboard ran $few queries with 3 members and $many with 43.");
-        $this->assertLessThanOrEqual(24, $many, "Dashboard ran $many queries.");
+        // 25: the available discounts for the create and renew forms (phase 11-2).
+        $this->assertLessThanOrEqual(25, $many, "Dashboard ran $many queries.");
     }
 
     public function test_subscriptions_and_payments_tables_are_paginated_in_the_database(): void

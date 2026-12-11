@@ -8,6 +8,7 @@ use App\Models\CashClosingItem;
 use App\Models\Discount;
 use App\Models\Member;
 use App\Models\Payment;
+use App\Models\PaymentDiscount;
 use App\Models\Plan;
 use App\Models\Refund;
 use App\Models\Subscription;
@@ -559,6 +560,172 @@ class ConcurrentSubscriptionTest extends TestCase
                 $this->assertStringContainsString('الباقة المحددة غير موجودة', $result['message'], $summary);
             }
         }
+    }
+
+    private function discount(int $basisPoints = 1000): Discount
+    {
+        return Discount::factory()->create(['percent_bp' => $basisPoints, 'plan_id' => Plan::query()->orderBy('id')->value('id')]);
+    }
+
+    /**
+     * Every snapshot matches its invoice and the discount's current value:
+     * once a discount has been used, its value never changed.
+     */
+    private function assertSnapshotsMatch(Discount $discount): void
+    {
+        $discount->refresh();
+        foreach (PaymentDiscount::with('payment')->get() as $snapshot) {
+            $this->assertSame($snapshot->payment->amount, $snapshot->net_amount);
+            $this->assertSame([$discount->type, $discount->percent_bp, $discount->plan_id], [$snapshot->type, $snapshot->percent_bp, (int) $snapshot->payment->subscription->plan_id]);
+            // 30.00 at 10% = 27.00, at 20% = 24.00.
+            $this->assertSame($discount->percent_bp === 1000 ? '27.00' : '24.00', $snapshot->net_amount);
+        }
+    }
+
+    public function test_a_value_change_waiting_for_an_invoice_sees_its_committed_snapshot(): void
+    {
+        $discount = $this->discount();
+        $member = Member::factory()->create();
+        $admin = User::query()->orderBy('id')->firstOrFail();
+
+        // "Request A" applies the discount like the service: it holds the
+        // shared lock on the discount and has written the invoice and its
+        // snapshot, not committed yet.
+        DB::beginTransaction();
+        if (DB::getDriverName() === 'sqlite') {
+            DB::table('members')->where('id', $member->id)->update(['id' => DB::raw('id')]);
+        }
+        Discount::whereKey($discount->id)->sharedLock()->firstOrFail();
+        $payment = Payment::factory()->for($member)->create(['status' => 'unpaid', 'amount' => '27.00']);
+        $snapshot = new PaymentDiscount;
+        $snapshot->forceFill([
+            'payment_id' => $payment->id, 'discount_id' => $discount->id, 'applied_by' => $admin->id, 'name' => $discount->name,
+            'type' => 'percent', 'percent_bp' => 1000, 'list_amount' => '30.00', 'discount_amount' => '3.00', 'net_amount' => '27.00',
+        ])->save();
+
+        // "Request B" changes the discount's value. On PostgreSQL and MySQL
+        // its transaction first reads payment_discounts without a lock, so
+        // under MySQL's REPEATABLE READ its read view predates A's commit;
+        // isUsed() must still see A's snapshot (a locking read). SQLite has
+        // one writer at a time, so B is the plain service call there.
+        $action = DB::getDriverName() === 'sqlite' ? 'update-discount' : 'update-discount-after-read';
+        $worker = $this->worker($action, $discount->id, '-', microtime(true));
+        $worker->start();
+
+        usleep(1_500_000);
+        $this->assertTrue($worker->isRunning(), 'B should wait for the discount lock: '.$worker->getOutput().$worker->getErrorOutput());
+
+        DB::commit();
+        $worker->wait();
+
+        $result = $this->parse($worker);
+        $this->assertSame('business', $result['result'], json_encode($result, JSON_UNESCAPED_UNICODE));
+        $this->assertStringContainsString('لا يمكن تغيير نوع الخصم أو قيمته أو باقته بعد استخدامه', $result['message']);
+        $this->assertSame(1000, $discount->fresh()->percent_bp);
+        $this->assertSame('27.00', PaymentDiscount::sole()->net_amount);
+    }
+
+    public function test_applying_a_discount_while_its_value_is_changed_never_leaves_a_used_discount_changed(): void
+    {
+        $discount = $this->discount();
+        $members = Member::factory()->count(self::WORKERS)->create();
+        $updaters = [2, 5];
+        $action = fn (int $i) => in_array($i, $updaters, true)
+            ? [DB::getDriverName() === 'sqlite' ? 'update-discount' : 'update-discount-after-read', $discount->id, '-']
+            : ['create-discounted', $members[$i]->id, (string) $discount->id];
+
+        $results = $this->runParallel($action);
+        $summary = json_encode($results, JSON_UNESCAPED_UNICODE);
+
+        $this->assertSame([], array_values(array_filter($results, fn ($r) => $r['result'] === 'error')), $summary);
+        $creates = array_values(array_filter($results, fn ($r, $i) => ! in_array($i, $updaters, true), ARRAY_FILTER_USE_BOTH));
+        $this->assertSame(['ok'], array_values(array_unique(array_column($creates, 'result'))), $summary);
+        foreach ($updaters as $i) {
+            if ($results[$i]['result'] !== 'ok') {
+                $this->assertStringContainsString('بعد استخدامه', $results[$i]['message'], $summary);
+            }
+        }
+
+        $this->assertSame(count($creates), PaymentDiscount::count(), $summary);
+        $this->assertSame(count($creates), Payment::count(), $summary);
+        $this->assertSnapshotsMatch($discount);
+    }
+
+    public function test_applying_a_discount_while_it_is_disabled(): void
+    {
+        $discount = $this->discount();
+        $members = Member::factory()->count(self::WORKERS)->create();
+
+        $results = $this->runParallel(fn (int $i) => $i === 3 ? ['deactivate-discount', $discount->id, '-'] : ['create-discounted', $members[$i]->id, (string) $discount->id]);
+        $summary = json_encode($results, JSON_UNESCAPED_UNICODE);
+
+        $this->assertSame('ok', $results[3]['result'], $summary);
+        $this->assertFalse($discount->fresh()->is_active);
+        $created = 0;
+        foreach ($results as $i => $result) {
+            if ($i === 3) {
+                continue;
+            }
+            $this->assertContains($result['result'], ['ok', 'business'], $summary);
+            if ($result['result'] === 'business') {
+                $this->assertSame('هذا الخصم معطّل.', $result['message'], $summary);
+            } else {
+                $created++;
+            }
+        }
+        $this->assertSame([$created, $created, $created], [PaymentDiscount::count(), Payment::count(), Subscription::count()], $summary);
+        $this->assertSnapshotsMatch($discount);
+    }
+
+    public function test_applying_a_discount_while_it_is_deleted(): void
+    {
+        $discount = $this->discount();
+        $members = Member::factory()->count(self::WORKERS)->create();
+
+        $results = $this->runParallel(fn (int $i) => $i === 3 ? ['delete-discount', $discount->id, '-'] : ['create-discounted', $members[$i]->id, (string) $discount->id]);
+        $summary = json_encode($results, JSON_UNESCAPED_UNICODE);
+
+        $this->assertSame([], array_values(array_filter($results, fn ($r) => $r['result'] === 'error')), $summary);
+        $creates = array_values(array_filter($results, fn ($r, $i) => $i !== 3, ARRAY_FILTER_USE_BOTH));
+        $created = count(array_filter($creates, fn ($r) => $r['result'] === 'ok'));
+
+        if (Discount::whereKey($discount->id)->exists()) {
+            // An invoice used it first: the delete saw the snapshot.
+            $this->assertGreaterThan(0, $created, $summary);
+            $this->assertStringContainsString('لا يمكن حذف خصم استُخدم', $results[3]['message'], $summary);
+        } else {
+            $this->assertSame([0, 'ok'], [$created, $results[3]['result']], $summary);
+        }
+        foreach ($creates as $result) {
+            if ($result['result'] !== 'ok') {
+                $this->assertSame('الخصم المحدد غير موجود.', $result['message'], $summary);
+            }
+        }
+        $this->assertSame([$created, $created, $created], [PaymentDiscount::count(), Payment::count(), Subscription::count()], $summary);
+    }
+
+    public function test_a_parallel_double_submit_with_a_discount_issues_one_invoice_and_one_snapshot(): void
+    {
+        $discount = $this->discount();
+        $member = Member::factory()->create();
+
+        $results = $this->runParallel(fn () => ['create-discounted', $member->id, $discount->id.':same-form']);
+
+        $this->assertResults($results, ok: 1, business: self::WORKERS - 1);
+        $this->assertSame([1, 1, 1], [Subscription::count(), Payment::count(), PaymentDiscount::count()]);
+        $this->assertSame('27.00', Payment::sole()->amount);
+    }
+
+    public function test_parallel_discounted_renewals_create_one_invoice_and_one_snapshot(): void
+    {
+        $discount = $this->discount();
+        $subscription = Subscription::factory()->create(['status' => 'active', 'plan_id' => $discount->plan_id]);
+
+        $results = $this->runParallel(fn (int $i) => ['renew-discounted', $subscription->id, $discount->id.":renew-$i"]);
+
+        $this->assertResults($results, ok: 1, business: self::WORKERS - 1);
+        $this->assertSame([1, 1], [Payment::where('subscription_id', $subscription->id)->count(), PaymentDiscount::count()]);
+        $this->assertSnapshotsMatch($discount);
     }
 
     private function runParallel(callable $args): array

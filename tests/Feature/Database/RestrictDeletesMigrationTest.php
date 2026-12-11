@@ -7,6 +7,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Feature\Database\Concerns\WithoutPaymentDiscounts;
 use Tests\TestCase;
 
 /**
@@ -21,7 +22,7 @@ use Tests\TestCase;
  */
 class RestrictDeletesMigrationTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseMigrations, WithoutPaymentDiscounts;
 
     private const FILE = '2026_12_10_000004_restrict_deletes_on_financial_foreign_keys.php';
 

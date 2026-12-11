@@ -27,6 +27,8 @@ class DiscountController extends Controller
     {
         $discounts = Discount::query()
             ->with(['plan:id,name,is_active', 'createdBy:id,name', 'updatedBy:id,name'])
+            // «مستخدم»: a subquery in the same query (no extra query).
+            ->withExists('paymentDiscounts as is_used')
             ->orderByDesc('is_active')->orderByDesc('id')
             ->get();
 
@@ -45,7 +47,7 @@ class DiscountController extends Controller
         $this->discountService->createDiscount($this->validateDiscount($request), $request->user());
 
         return redirect()->route('discounts.index')
-            ->with('success', 'تمت إضافة الخصم. لا يُطبَّق على الفواتير في هذه المرحلة.');
+            ->with('success', 'تمت إضافة الخصم. يظهر عند إصدار الفواتير ما دام مفعّلاً وضمن تاريخه.');
     }
 
     public function update(Request $request, Discount $discount): RedirectResponse

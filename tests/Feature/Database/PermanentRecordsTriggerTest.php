@@ -90,13 +90,18 @@ class PermanentRecordsTriggerTest extends TestCase
 
     public function test_the_triggers_exist(): void
     {
-        $tables = ['members', 'payments', 'refunds', 'subscriptions', 'cash_closings', 'cash_closing_items', 'cash_closing_adjustments'];
+        $tables = ['members', 'payments', 'refunds', 'subscriptions', 'cash_closings', 'cash_closing_items', 'cash_closing_adjustments', 'payment_discounts'];
         $expected = array_map(fn ($table) => "prevent_delete_{$table}", $tables);
         if (DB::getDriverName() === 'pgsql') {
             $expected = [...$expected, ...array_map(fn ($table) => "prevent_truncate_{$table}", $tables)];
         }
         // Not a delete trigger: refuses changing payments.amount (migration 000015).
         $expected[] = 'prevent_update_payments_amount';
+        // Discount snapshots never change, and a used discount keeps its
+        // type, value and plan (migration 000017; check_payment_discounts_net
+        // is tested in PaymentDiscountDatabaseTest).
+        $expected[] = 'prevent_update_payment_discounts';
+        $expected[] = 'prevent_change_used_discounts';
         sort($expected);
 
         $this->assertSame($expected, $this->triggerNames());

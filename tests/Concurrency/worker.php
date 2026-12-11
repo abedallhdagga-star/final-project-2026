@@ -19,14 +19,25 @@
  *     approve-closing / adjust-closing: approves closing `id` / adds a 1.00 correction to it.
  *   create-discount: adds a 10% discount on plan `id`, as the first admin.
  *   delete-plan: deletes plan `id` (PlanService::deletePlan).
+ *   discounts (phase 11-2), as the first admin:
+ *     create-discounted: creates an unpaid subscription for member `id` on the first plan with discount
+ *           `key` ("<discount id>" or "<discount id>:<idempotency key>").
+ *     renew-discounted: renews subscription `id` with discount `key`.
+ *     update-discount: changes discount `id` to 20% (keeps its name and plan); key unused.
+ *     update-discount-after-read: the same, inside a transaction that first reads payment_discounts
+ *           with a plain (non-locking) read, so on MySQL/InnoDB REPEATABLE READ its read view is older
+ *           than a snapshot committed while it waits for the discount lock.
+ *     deactivate-discount / delete-discount: disables / deletes discount `id`.
  *
  * Prints one JSON line: {"result": "ok" | "business" | "error", "message": "..."}.
  */
 
 use App\Exceptions\BusinessRuleException;
 use App\Models\CashClosing;
+use App\Models\Discount;
 use App\Models\Member;
 use App\Models\Payment;
+use App\Models\PaymentDiscount;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
@@ -39,6 +50,7 @@ use App\Services\StaffService;
 use App\Services\SubscriptionService;
 use App\Support\BusinessDay;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\DB;
 
 require __DIR__.'/../../vendor/autoload.php';
 
@@ -54,14 +66,16 @@ config(['app.cash_closing_start_date' => '2000-01-01']);
 // Load everything first, then wait for the shared start time so all workers
 // hit the service at (almost) the same moment.
 $onPayment = in_array($action, ['pay', 'cancel-invoice', 'refund', 'refund-from', 'refund-as'], true);
-$onSubscription = in_array($action, ['renew', 'cancel-subscription'], true);
+$onSubscription = in_array($action, ['renew', 'renew-discounted', 'cancel-subscription'], true);
 $onStaff = in_array($action, ['deactivate-staff', 'demote-staff'], true);
 $drawerOwner = in_array($action, ['close-cash', 'close-cash-for'], true) ? User::findOrFail((int) $id) : null;
 $onClosing = in_array($action, ['approve-closing', 'adjust-closing'], true);
 $closing = $onClosing ? CashClosing::findOrFail((int) $id) : null;
 $actingAs = in_array($action, ['refund-as', 'close-cash-for', 'approve-closing', 'adjust-closing'], true) ? User::findOrFail((int) $key) : null;
 $onPlan = in_array($action, ['create-discount', 'delete-plan'], true);
-$member = $onPayment || $onSubscription || $onStaff || $drawerOwner || $onClosing || $onPlan ? null : Member::findOrFail((int) $id);
+$discount = in_array($action, ['update-discount', 'update-discount-after-read', 'deactivate-discount', 'delete-discount'], true) ? Discount::findOrFail((int) $id) : null;
+[$discountId, $discountKey] = array_pad(explode(':', (string) $key, 2), 2, null);
+$member = $onPayment || $onSubscription || $onStaff || $drawerOwner || $onClosing || $onPlan || $discount ? null : Member::findOrFail((int) $id);
 $subscription = $onSubscription ? Subscription::findOrFail((int) $id) : null;
 $payment = $onPayment ? Payment::findOrFail((int) $id) : null;
 $plan = Plan::query()->orderBy('id')->first();
@@ -93,6 +107,16 @@ try {
         'adjust-closing' => $app->make(CashClosingService::class)->addAdjustment($closing, $actingAs, '1.00', 'سبب'),
         'create-discount' => $app->make(DiscountService::class)->createDiscount(['name' => 'خصم '.$key, 'type' => 'percent', 'percent' => '10', 'plan_id' => (int) $id], $admin),
         'delete-plan' => $app->make(PlanService::class)->deletePlan(Plan::findOrFail((int) $id)),
+        'create-discounted' => $service->createSubscription($member, $plan, $admin, idempotencyKey: $discountKey, discountId: (int) $discountId),
+        'renew-discounted' => $service->requestRenewal($subscription, $admin, $discountKey, (int) $discountId),
+        'update-discount' => $app->make(DiscountService::class)->updateDiscount($discount, discountChange($discount), $admin),
+        'update-discount-after-read' => DB::transaction(function () use ($app, $discount, $admin) {
+            PaymentDiscount::query()->count();
+
+            return $app->make(DiscountService::class)->updateDiscount($discount, discountChange($discount), $admin);
+        }),
+        'deactivate-discount' => $app->make(DiscountService::class)->setActive($discount, false, $admin),
+        'delete-discount' => $app->make(DiscountService::class)->deleteDiscount($discount),
     };
     $out = ['result' => 'ok', 'message' => ''];
 } catch (BusinessRuleException $e) {
@@ -102,3 +126,9 @@ try {
 }
 
 echo json_encode($out, JSON_UNESCAPED_UNICODE).PHP_EOL;
+
+/** The same discount at 20%: a change of its value only. */
+function discountChange(Discount $discount): array
+{
+    return ['name' => $discount->name, 'type' => 'percent', 'percent' => '20', 'plan_id' => $discount->plan_id];
+}
