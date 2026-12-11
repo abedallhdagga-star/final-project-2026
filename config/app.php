@@ -77,6 +77,11 @@ return [
     // so an existing .env keeps the zone it chose.
     'business_timezone' => env('APP_BUSINESS_TIMEZONE', env('APP_REPORT_TIMEZONE', 'Asia/Hebron')),
 
+    // Default period, in days, of the "subscriptions ending soon" alerts
+    // (dashboard card and /subscription-alerts). Only 3, 7 or 14 (the
+    // page's filters); any other value means 7. See SubscriptionAlertService.
+    'subscription_alert_days' => env('SUBSCRIPTION_ALERT_DAYS', 7),
+
     // First business day (Y-m-d, in business_timezone) of the daily cash
     // closing. Payments and refunds before it are never counted by any
     // closing. Closing is refused until it is set.

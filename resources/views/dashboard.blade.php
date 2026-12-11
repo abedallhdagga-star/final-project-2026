@@ -97,6 +97,9 @@
             @can('close-own-cash')
                 <a class="btn-plain topbar-link" href="{{ route('cash-closing.own') }}">إغلاق الصندوق</a>
             @endcan
+            @can('view-subscription-alerts')
+                <a class="btn-plain topbar-link" href="{{ route('subscription-alerts.index') }}">تنبيهات الاشتراكات</a>
+            @endcan
             @can('view-cash-closings')
                 <a class="btn-plain topbar-link" href="{{ route('cash-closings.index') }}">إغلاقات الصندوق</a>
             @endcan
@@ -130,6 +133,13 @@
             <div class="value">{{ $stats['subscriptions_by_status']['active'] ?? 0 }}</div>
             <div class="hint">من أصل {{ $stats['subscriptions'] }} اشتراك (مجمدة: {{ $stats['subscriptions_by_status']['frozen'] ?? 0 }}، بانتظار الدفع: {{ $stats['subscriptions_by_status']['pending'] ?? 0 }})</div>
         </div>
+        @can('view-subscription-alerts')
+        <div class="stat">
+            <div class="label">اشتراكات تنتهي خلال {{ $endingSoon['days'] }} أيام</div>
+            <div class="value {{ $endingSoon['count'] > 0 ? 'text-danger' : '' }}">{{ $endingSoon['count'] }}</div>
+            <div class="hint"><a href="{{ route('subscription-alerts.index') }}">تنبيهات الاشتراكات</a></div>
+        </div>
+        @endcan
         <div class="stat">
             <div class="label">المستحقات غير المدفوعة</div>
             <div class="value text-danger">{{ number_format($stats['unpaid_amount'], 2) }}</div>

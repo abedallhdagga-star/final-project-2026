@@ -55,6 +55,7 @@ routes/web.php (auth + can:<ability> + throttle)  ->  thin controller (validates
 | POST | `/payments/{payment}/cancel` | `payments.cancel` | `PaymentController@cancel` | admin, cashier | [Cancel an invoice](#7b-cancel-an-unpaid-invoice) |
 | POST | `/subscriptions/{subscription}/cancel` | `subscriptions.cancel` | `SubscriptionController@cancel` | admin only | [Cancel a subscription](#7c-cancel-a-subscription) |
 | POST | `/payments/{payment}/refunds` | `payments.refunds.store` | `RefundController@store` | admin only | [Refunds](#7d-refunds) |
+| GET | `/subscription-alerts` | `subscription-alerts.index` | `SubscriptionAlertController@index` (read only) | admin, cashier | [Subscription alerts](#14-subscription-alerts-ending-soon-and-ended-without-renewal) |
 | GET | `/reports` | `reports.index` | `ReportController@index` | admin only | [Financial reports](#9-financial-reports) |
 | GET | `/reports/export` | `reports.export` | `ReportController@export` (CSV) | admin only | [Financial reports](#9-financial-reports) |
 | GET | `/staff` | `staff.index` | `StaffController@index` | admin only | [Staff accounts](#10-staff-accounts-and-passwords) |
@@ -594,6 +595,43 @@ These are deployment settings in the server's `.env`. They are not forced on loc
 - `APP_BUSINESS_TIMEZONE=Asia/Hebron`: the club's local time zone (see [Business day and time zone](#business-day-and-time-zone)). Keep the server's time zone database up to date (below).
 - `CASH_CLOSING_START_DATE=YYYY-MM-DD`: the first day whose operations are counted in cash closings (a local business day). Set it to the day staff start closing their drawers. Until it is set, closing is refused. Don't move it later once closings exist.
 - Also: `APP_ENV=production`, `APP_DEBUG=false`, a strong `APP_KEY` (never shared; changing it signs everyone out), HTTPS, `SESSION_HTTP_ONLY` left at its default (true), `SESSION_SAME_SITE=lax` (default) or `strict`.
+
+## 14. Subscription alerts (ending soon and ended without renewal)
+
+**Description.** Phase 9A. A dashboard card with the number of subscriptions ending within the default period, and a read-only page with two sections: subscriptions ending within 3, 7 or 14 days, and subscriptions that ended in the last 30 days without being renewed. Nothing is sent (no email, SMS or WhatsApp), nothing is recorded and nothing changes: no table, no contact log, no renew button (each row links to the member's details page; renewing stays on the dashboard).
+
+**Route.** `GET /subscription-alerts` (`subscription-alerts.index`), ability `view-subscription-alerts` (admin and cashier, active accounts), inside the signed-in group. Any other method is 405.
+
+**Files.**
+- `app/Services/SubscriptionAlertService.php` (both queries, the card's SQL, the period setting)
+- `app/Http/Controllers/SubscriptionAlertController.php`
+- `resources/views/subscription-alerts/index.blade.php`
+- `app/Http/Controllers/DashboardController.php` and `resources/views/dashboard.blade.php` (card and top bar link), `resources/views/cash-closing/partials/topbar.blade.php` (top bar link on the other pages)
+- `database/migrations/2026_12_11_000014_add_subscriptions_status_ends_at_index.php`
+- `tests/Feature/SubscriptionAlerts/` (service, page, migration)
+
+**Days.** "Today" is the local business day (`BusinessDay`, Asia/Hebron), the same as `subscriptions:expire` and the days left on the member page. Bounds are plain `Y-m-d` strings in half-open ranges (`ends_at >= from AND ends_at < to`), with no function on the column: they work with PostgreSQL/MySQL `date` columns and with SQLite, where Eloquent stores `Y-m-d 00:00:00`, and the `(status, ends_at)` index can be used.
+
+**Ending within N days** (one row per subscription, soonest first):
+- `active`, member not deleted, 1 to N days left counting today and the end date: `ends_at` from today to today + N − 1. "Ends today" is 1 day left. A subscription is never "ending soon" once its end date has passed, so it can't be listed after the expiry has ended it.
+- `pending`, `frozen`, `cancelled` and `expired` are never listed.
+- N is 3, 7 or 14 (`?days=`); any other value renders the page with a 422 and runs no subscription query. The default is `SUBSCRIPTION_ALERT_DAYS` (`config('app.subscription_alert_days')`), which only accepts 3, 7 or 14; anything else means 7.
+- Flags (correlated `COUNT` subqueries, no join that repeats rows): "لديه اشتراك لاحق" (another `active` or `frozen` subscription of the member ending later; the ending one stays listed), "لديه اشتراك بانتظار الدفع" (another `pending` subscription, not counted as a later one), "تجديد بانتظار الدفع" (an `unpaid` invoice on this subscription, no amount shown), "معطّل" (inactive member). Two active subscriptions ending in the period are two rows; only the earlier is flagged.
+
+**Ended in the last 30 days, not renewed** (one row per member, latest end first):
+- Ended = `expired`, or still `active` with a past end date (the hourly expiry hasn't reached it yet; shown as "بانتظار التحديث التلقائي", never changed). `ends_at` from today − 30 to yesterday; anything older never appears. `cancelled` never appears.
+- Renewed (left out): the same subscription renewed and paid (it is `active` again with a new end date); or the member has another `active` subscription ending today or later, or a `frozen` one. Not a renewal: a `pending` subscription or an `unpaid` invoice (the row stays, flagged).
+- One row per member: their latest ended subscription in the window (same end date: the higher id).
+
+**Members.** Deleted members never appear (in the list or the card). Inactive members appear with "معطّل". The page shows membership number, name, phone, plan name, end date and days left / days since; never the email (not even for admins) or any amount.
+
+**Dashboard card.** "اشتراكات تنتهي خلال N أيام" with the count and a link (inside `@can('view-subscription-alerts')`). The count is a conditional `SUM(CASE ...)` added to the dashboard's existing subscriptions `GROUP BY status` query, with the same conditions as the list (`SubscriptionAlertService::endingSoonCountSql`), so the dashboard runs no extra query: still 24 for admins and 22 for cashiers (measured). A test checks the card equals the list's total for 3, 7 and 14 days.
+
+**Queries.** The page runs 6 queries whatever the number of rows (per section: COUNT, rows, plans), checked by a test with 3 and 43 rows. Each section has its own paginator (`ending_page`, `ended_page`, 15 rows), and links keep the filter and the other section's page.
+
+**Index.** Migration `000014` adds `subscriptions(status, ends_at)` only (CREATE/DROP INDEX; no row, column, constraint or trigger changes; on SQLite no table rebuild). Without it these queries scan the table (`SCAN subscriptions` in SQLite's plan).
+
+**Tests.** `SubscriptionAlertServiceTest` (3/7/14-day bounds, ends today, statuses, order, later/pending/unpaid flags, two rows for two ending subscriptions, 30-day window, active with a past date, renewal paid vs unpaid, coverage by active/frozen, pending not a renewal, one row per member, inactive and deleted members, card = list, local midnight together with the expiry and days left, both Palestine DST days, dates stored with or without a time, the setting, read only), `SubscriptionAlertPageTest` (admin/cashier, guest, deactivated, forced password change, ability on the route, 405, flags, no email or amounts even for admins, no action forms, escaping, deleted members, filters, setting, invalid filters without queries, pagination, fixed query count, dashboard card and its 24/22 limit), `SubscriptionAlertIndexMigrationTest`.
 
 ## Business day and time zone
 
