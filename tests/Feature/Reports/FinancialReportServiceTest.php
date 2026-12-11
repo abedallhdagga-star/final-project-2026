@@ -322,8 +322,8 @@ class FinancialReportServiceTest extends TestCase
 
         $this->assertSame(['paid_count' => 1, 'paid_cents' => 9000, 'refund_count' => 3, 'refund_cents' => 6000, 'net_cents' => 3000],
             array_intersect_key($report['totals'], array_flip(['paid_count', 'paid_cents', 'refund_count', 'refund_cents', 'net_cents'])));
-        $this->assertSame([['key' => $plan->id, 'paid_count' => 1, 'paid_cents' => 9000, 'refund_count' => 3, 'refund_cents' => 6000, 'net_cents' => 3000, 'name' => $plan->name]], $report['by_plan']);
-        $this->assertSame([['key' => 'card', 'paid_count' => 1, 'paid_cents' => 9000, 'refund_count' => 3, 'refund_cents' => 6000, 'net_cents' => 3000]], $report['by_method']);
+        $this->assertSame([['key' => $plan->id, 'paid_count' => 1, 'paid_cents' => 9000, 'discounted_count' => 0, 'discount_cents' => 0, 'refund_count' => 3, 'refund_cents' => 6000, 'list_cents' => 9000, 'net_cents' => 3000, 'name' => $plan->name]], $report['by_plan']);
+        $this->assertSame([['key' => 'card', 'paid_count' => 1, 'paid_cents' => 9000, 'discounted_count' => 0, 'discount_cents' => 0, 'refund_count' => 3, 'refund_cents' => 6000, 'list_cents' => 9000, 'net_cents' => 3000]], $report['by_method']);
     }
 
     public function test_refunds_are_attributed_to_the_original_payments_plan_and_method(): void

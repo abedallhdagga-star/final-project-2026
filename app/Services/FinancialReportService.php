@@ -38,6 +38,21 @@ use InvalidArgumentException;
  * from `payments` and refunds from `refunds` in separate queries, so a
  * payment with several refunds is never counted twice. The number of
  * queries is fixed (9), whatever the number of rows.
+ *
+ * Discounts (phase 11-4) come only from each invoice's own snapshot in
+ * `payment_discounts` (never the discount catalogue or a plan's current
+ * price), counted in the period of the invoice's `paid_at`. The snapshot
+ * is LEFT JOINed into the two paid queries (it is unique per payment, so
+ * no row repeats and no query is added). `paid_cents` stays the net paid
+ * after the discount; the list price is paid + discount, so list −
+ * discount = paid always holds, and the net revenue stays paid − refunded
+ * (the discount is never taken off a second time). A refund never
+ * reverses a discount. An invoice without a snapshot (old or not
+ * discounted) has no discount and a list price equal to its amount. A
+ * snapshot that does not match its invoice (the same checks as the
+ * receipts: net = invoice amount, list = discount + net, discount > 0, in
+ * cents) adds no discount, is not counted as discounted, keeps its
+ * invoice amount in the revenue and is counted in `discount_mismatches`.
  */
 class FinancialReportService
 {
@@ -66,11 +81,14 @@ class FinancialReportService
         $periods = $this->emptyPeriods($from, $to, $granularity);
         $validPayment = fn (Builder $q) => $q->where('payments.status', 'paid')->whereNotNull('payments.paid_at');
 
-        // 1. Paid payments per UTC hour of paid_at.
+        // 1. Paid payments per UTC hour of paid_at, with the discounts of
+        //    their snapshots (at most one per payment).
         $paid = DB::table('payments')
+            ->leftJoin('payment_discounts', 'payment_discounts.payment_id', '=', 'payments.id')
             ->tap($validPayment)
             ->where('payments.paid_at', '>=', $start)->where('payments.paid_at', '<', $end)
-            ->selectRaw(self::hourSql('payments.paid_at').' as hour, COUNT(*) as n, '.Money::sumCentsSql('payments.amount').' as cents')
+            ->selectRaw(self::hourSql('payments.paid_at').' as hour, COUNT(*) as n, '.Money::sumCentsSql('payments.amount').' as cents, '.self::discountSql())
+            ->selectRaw('COALESCE(SUM(CASE WHEN payment_discounts.id IS NULL OR '.self::validDiscountSql().' THEN 0 ELSE 1 END), 0) as mismatched_n')
             ->groupByRaw(self::hourSql('payments.paid_at'))
             ->get();
 
@@ -92,15 +110,22 @@ class FinancialReportService
             ->groupByRaw(self::hourSql('payments.cancelled_at'))
             ->get();
 
+        $discountMismatches = 0;
         foreach (['paid' => $paid, 'refund' => $refunds, 'cancelled' => $cancelled] as $kind => $rows) {
             foreach ($rows as $row) {
                 $key = self::periodKey(CarbonImmutable::createFromFormat('!Y-m-d H', $row->hour, 'UTC')->setTimezone($zone), $granularity);
                 $periods[$key][$kind.'_count'] += (int) $row->n;
                 $periods[$key][$kind.'_cents'] += Money::cents($row->cents);
+                if ($kind === 'paid') {
+                    $periods[$key]['discounted_count'] += (int) $row->discounted_n;
+                    $periods[$key]['discount_cents'] += Money::cents($row->discount_cents);
+                    $discountMismatches += (int) $row->mismatched_n;
+                }
             }
         }
 
         foreach ($periods as &$period) {
+            $period['list_cents'] = $period['paid_cents'] + $period['discount_cents'];
             $period['net_cents'] = $period['paid_cents'] - $period['refund_cents'];
         }
         unset($period);
@@ -108,9 +133,10 @@ class FinancialReportService
         // 4 + 5. Paid and refunded per plan and payment method of the payment.
         $paidByGroup = DB::table('payments')
             ->leftJoin('subscriptions', 'subscriptions.id', '=', 'payments.subscription_id')
+            ->leftJoin('payment_discounts', 'payment_discounts.payment_id', '=', 'payments.id')
             ->tap($validPayment)
             ->where('payments.paid_at', '>=', $start)->where('payments.paid_at', '<', $end)
-            ->selectRaw('subscriptions.plan_id as plan_id, payments.payment_method as method, COUNT(*) as n, '.Money::sumCentsSql('payments.amount').' as cents')
+            ->selectRaw('subscriptions.plan_id as plan_id, payments.payment_method as method, COUNT(*) as n, '.Money::sumCentsSql('payments.amount').' as cents, '.self::discountSql())
             ->groupBy('subscriptions.plan_id', 'payments.payment_method')
             ->get();
 
@@ -153,7 +179,7 @@ class FinancialReportService
         }
         unset($row);
 
-        $totals = ['paid_count' => 0, 'paid_cents' => 0, 'refund_count' => 0, 'refund_cents' => 0, 'net_cents' => 0, 'cancelled_count' => 0, 'cancelled_cents' => 0];
+        $totals = ['paid_count' => 0, 'paid_cents' => 0, 'discounted_count' => 0, 'discount_cents' => 0, 'list_cents' => 0, 'refund_count' => 0, 'refund_cents' => 0, 'net_cents' => 0, 'cancelled_count' => 0, 'cancelled_cents' => 0];
         foreach ($periods as $period) {
             foreach ($totals as $field => $_) {
                 $totals[$field] += $period[$field];
@@ -178,6 +204,9 @@ class FinancialReportService
                 'paid_without_date' => (int) $anomalies->paid_without_date,
                 'refunds_of_excluded' => $excludedRefunds,
             ],
+            // Paid invoices in the period whose discount snapshot does not
+            // match them: their amount is revenue, their discount is not.
+            'discount_mismatches' => $discountMismatches,
         ];
     }
 
@@ -189,7 +218,7 @@ class FinancialReportService
     private function breakdown($paid, $refunds, string $field): array
     {
         $result = [];
-        $empty = ['paid_count' => 0, 'paid_cents' => 0, 'refund_count' => 0, 'refund_cents' => 0];
+        $empty = ['paid_count' => 0, 'paid_cents' => 0, 'discounted_count' => 0, 'discount_cents' => 0, 'refund_count' => 0, 'refund_cents' => 0];
 
         foreach (['paid' => $paid, 'refund' => $refunds] as $kind => $rows) {
             foreach ($rows as $row) {
@@ -197,10 +226,15 @@ class FinancialReportService
                 $result[$key] ??= ['key' => $key] + $empty;
                 $result[$key][$kind.'_count'] += (int) $row->n;
                 $result[$key][$kind.'_cents'] += Money::cents($row->cents);
+                if ($kind === 'paid') {
+                    $result[$key]['discounted_count'] += (int) $row->discounted_n;
+                    $result[$key]['discount_cents'] += Money::cents($row->discount_cents);
+                }
             }
         }
 
         foreach ($result as &$row) {
+            $row['list_cents'] = $row['paid_cents'] + $row['discount_cents'];
             $row['net_cents'] = $row['paid_cents'] - $row['refund_cents'];
         }
         unset($row);
@@ -232,6 +266,7 @@ class FinancialReportService
             $periods[$key] = [
                 'key' => $key,
                 'paid_count' => 0, 'paid_cents' => 0,
+                'discounted_count' => 0, 'discount_cents' => 0, 'list_cents' => 0,
                 'refund_count' => 0, 'refund_cents' => 0,
                 'net_cents' => 0,
                 'cancelled_count' => 0, 'cancelled_cents' => 0,
@@ -269,6 +304,39 @@ class FinancialReportService
             'mysql', 'mariadb' => "DATE_FORMAT({$column}, '%Y-%m-%d %H')",
             default => "strftime('%Y-%m-%d %H', {$column})",
         };
+    }
+
+    /**
+     * The discounted count and discount cents of the LEFT JOINed snapshots
+     * (only valid ones; rows without a snapshot add nothing).
+     */
+    private static function discountSql(): string
+    {
+        $valid = self::validDiscountSql();
+
+        return "COALESCE(SUM(CASE WHEN {$valid} THEN 1 ELSE 0 END), 0) as discounted_n, "
+            ."COALESCE(SUM(CASE WHEN {$valid} THEN ".self::centsSql('payment_discounts.discount_amount').' ELSE 0 END), 0) as discount_cents';
+    }
+
+    /**
+     * A snapshot that matches its invoice, in whole cents (the receipts'
+     * checks): net = invoice amount, list = discount + net, discount > 0.
+     * False when there is no snapshot (every snapshot column is NOT NULL).
+     */
+    private static function validDiscountSql(): string
+    {
+        $net = self::centsSql('payment_discounts.net_amount');
+        $discount = self::centsSql('payment_discounts.discount_amount');
+
+        return '(payment_discounts.id IS NOT NULL'
+            ." AND {$net} = ".self::centsSql('payments.amount')
+            .' AND '.self::centsSql('payment_discounts.list_amount')." = {$discount} + {$net}"
+            ." AND {$discount} > 0)";
+    }
+
+    private static function centsSql(string $column): string
+    {
+        return "CAST(ROUND({$column} * 100) AS ".self::integerType().')';
     }
 
     private static function integerType(): string
