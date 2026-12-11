@@ -95,6 +95,8 @@ class PermanentRecordsTriggerTest extends TestCase
         if (DB::getDriverName() === 'pgsql') {
             $expected = [...$expected, ...array_map(fn ($table) => "prevent_truncate_{$table}", $tables)];
         }
+        // Not a delete trigger: refuses changing payments.amount (migration 000015).
+        $expected[] = 'prevent_update_payments_amount';
         sort($expected);
 
         $this->assertSame($expected, $this->triggerNames());
