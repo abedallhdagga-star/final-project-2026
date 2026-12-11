@@ -106,6 +106,9 @@
             @can('manage-staff')
                 <a class="btn-plain topbar-link" href="{{ route('staff.index') }}">الموظفون</a>
             @endcan
+            @can('manage-discounts')
+                <a class="btn-plain topbar-link" href="{{ route('discounts.index') }}">الخصومات</a>
+            @endcan
             @can('close-own-cash')
                 <a class="btn-plain topbar-link" href="{{ route('cash-closing.own') }}">إغلاق الصندوق</a>
             @endcan

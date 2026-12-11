@@ -5,6 +5,7 @@ namespace Tests\Concurrency;
 use App\Models\CashClosing;
 use App\Models\CashClosingAdjustment;
 use App\Models\CashClosingItem;
+use App\Models\Discount;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
@@ -532,6 +533,34 @@ class ConcurrentSubscriptionTest extends TestCase
      * @param  callable(int): array{0: string, 1: int, 2: string}  $args
      * @return list<array{result: string, message: string}>
      */
+    public function test_creating_discounts_on_a_plan_while_it_is_deleted_never_leaves_a_discount_without_its_plan(): void
+    {
+        $plan = Plan::factory()->create();
+
+        // Worker 3 deletes the plan; the others point a new discount at it.
+        $results = $this->runParallel(fn (int $i) => [$i === 3 ? 'delete-plan' : 'create-discount', $plan->id, "discount-$i"]);
+        $summary = json_encode($results, JSON_UNESCAPED_UNICODE);
+
+        $this->assertSame([], array_values(array_filter($results, fn ($r) => $r['result'] === 'error')), $summary);
+        $creates = array_values(array_filter($results, fn ($r, $i) => $i !== 3, ARRAY_FILTER_USE_BOTH));
+        $deletes = [$results[3]];
+        $created = count(array_filter($creates, fn ($r) => $r['result'] === 'ok'));
+        $this->assertSame($created, Discount::count(), $summary);
+
+        if (Plan::whereKey($plan->id)->exists()) {
+            // A discount got in first: the delete saw it and was refused.
+            $this->assertGreaterThan(0, $created, $summary);
+            $this->assertStringContainsString('مرتبطة بخصومات', $deletes[0]['message'], $summary);
+        } else {
+            // The plan went first: every discount was refused with a message.
+            $this->assertSame(0, $created, $summary);
+            $this->assertSame('ok', $deletes[0]['result'], $summary);
+            foreach ($creates as $result) {
+                $this->assertStringContainsString('الباقة المحددة غير موجودة', $result['message'], $summary);
+            }
+        }
+    }
+
     private function runParallel(callable $args): array
     {
         $startAt = microtime(true) + 2.0;

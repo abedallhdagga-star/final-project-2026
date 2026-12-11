@@ -4,6 +4,7 @@ use App\Http\Controllers\AccountPasswordController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\CashClosingController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DiscountController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PlanController;
@@ -71,6 +72,12 @@ Route::middleware(['auth', 'auth.session', 'active', 'password.changed'])->group
         ->whereNumber('refund')
         ->name('receipts.refund');
 
+    // Discount catalogue (admins only, phase 11-1). Discounts are not
+    // applied to invoices yet.
+    Route::get('/discounts', [DiscountController::class, 'index'])
+        ->middleware('can:manage-discounts')
+        ->name('discounts.index');
+
     // Financial reports: read only, admins only.
     Route::get('/reports', [ReportController::class, 'index'])
         ->middleware('can:view-reports')
@@ -136,6 +143,22 @@ Route::middleware(['auth', 'auth.session', 'active', 'password.changed'])->group
         Route::delete('/plans/{plan}', [PlanController::class, 'destroy'])
             ->middleware('can:manage-plans')
             ->name('plans.destroy');
+
+        Route::post('/discounts', [DiscountController::class, 'store'])
+            ->middleware('can:manage-discounts')
+            ->name('discounts.store');
+        Route::put('/discounts/{discount}', [DiscountController::class, 'update'])
+            ->middleware('can:manage-discounts')
+            ->whereNumber('discount')
+            ->name('discounts.update');
+        Route::post('/discounts/{discount}/status', [DiscountController::class, 'updateStatus'])
+            ->middleware('can:manage-discounts')
+            ->whereNumber('discount')
+            ->name('discounts.status');
+        Route::delete('/discounts/{discount}', [DiscountController::class, 'destroy'])
+            ->middleware('can:manage-discounts')
+            ->whereNumber('discount')
+            ->name('discounts.destroy');
 
         Route::prefix('subscriptions')->name('subscriptions.')->group(function () {
             Route::post('/', [SubscriptionController::class, 'store'])

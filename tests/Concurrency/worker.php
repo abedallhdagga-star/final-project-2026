@@ -17,6 +17,8 @@
  *     refund-as: refunds 30.00 of payment `id` in cash from the first admin's drawer.
  *     close-cash-for: closes the drawer of user `id` for today, counted cash 0.
  *     approve-closing / adjust-closing: approves closing `id` / adds a 1.00 correction to it.
+ *   create-discount: adds a 10% discount on plan `id`, as the first admin.
+ *   delete-plan: deletes plan `id` (PlanService::deletePlan).
  *
  * Prints one JSON line: {"result": "ok" | "business" | "error", "message": "..."}.
  */
@@ -30,6 +32,8 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Services\CancellationService;
 use App\Services\CashClosingService;
+use App\Services\DiscountService;
+use App\Services\PlanService;
 use App\Services\RefundService;
 use App\Services\StaffService;
 use App\Services\SubscriptionService;
@@ -56,7 +60,8 @@ $drawerOwner = in_array($action, ['close-cash', 'close-cash-for'], true) ? User:
 $onClosing = in_array($action, ['approve-closing', 'adjust-closing'], true);
 $closing = $onClosing ? CashClosing::findOrFail((int) $id) : null;
 $actingAs = in_array($action, ['refund-as', 'close-cash-for', 'approve-closing', 'adjust-closing'], true) ? User::findOrFail((int) $key) : null;
-$member = $onPayment || $onSubscription || $onStaff || $drawerOwner || $onClosing ? null : Member::findOrFail((int) $id);
+$onPlan = in_array($action, ['create-discount', 'delete-plan'], true);
+$member = $onPayment || $onSubscription || $onStaff || $drawerOwner || $onClosing || $onPlan ? null : Member::findOrFail((int) $id);
 $subscription = $onSubscription ? Subscription::findOrFail((int) $id) : null;
 $payment = $onPayment ? Payment::findOrFail((int) $id) : null;
 $plan = Plan::query()->orderBy('id')->first();
@@ -86,6 +91,8 @@ try {
         'close-cash-for' => $app->make(CashClosingService::class)->close($drawerOwner, $actingAs, BusinessDay::todayString(), '0'),
         'approve-closing' => $app->make(CashClosingService::class)->approve($closing, $actingAs),
         'adjust-closing' => $app->make(CashClosingService::class)->addAdjustment($closing, $actingAs, '1.00', 'سبب'),
+        'create-discount' => $app->make(DiscountService::class)->createDiscount(['name' => 'خصم '.$key, 'type' => 'percent', 'percent' => '10', 'plan_id' => (int) $id], $admin),
+        'delete-plan' => $app->make(PlanService::class)->deletePlan(Plan::findOrFail((int) $id)),
     };
     $out = ['result' => 'ok', 'message' => ''];
 } catch (BusinessRuleException $e) {

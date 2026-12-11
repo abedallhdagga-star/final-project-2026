@@ -29,15 +29,20 @@ class Plan extends Model
 
     /**
      * A plan that any subscription points at (whatever its status) is part
-     * of the history and is never deleted. PlanService refuses it with a
-     * message; this guard stops any other code path, and the RESTRICT
-     * foreign key on subscriptions.plan_id stops raw SQL.
+     * of the history and is never deleted, and neither is a plan that a
+     * discount points at. PlanService refuses both with a message; this
+     * guard stops any other code path, and the RESTRICT foreign keys on
+     * subscriptions.plan_id and discounts.plan_id stop raw SQL.
      */
     protected static function booted(): void
     {
         static::deleting(function (Plan $plan): void {
             if ($plan->subscriptions()->exists()) {
                 throw new LogicException('Plans that have subscriptions cannot be deleted.');
+            }
+
+            if ($plan->discounts()->exists()) {
+                throw new LogicException('Plans that discounts point at cannot be deleted.');
             }
         });
     }
@@ -50,5 +55,11 @@ class Plan extends Model
     public function subscriptions(): HasMany
     {
         return $this->hasMany(Subscription::class);
+    }
+
+    /** Discounts limited to this plan (phase 11-1). */
+    public function discounts(): HasMany
+    {
+        return $this->hasMany(Discount::class);
     }
 }
