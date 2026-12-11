@@ -24,6 +24,9 @@ class SetLocaleMiddlewareTest extends StaffTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // No random clean-up of expired session rows, so the query lists of
+        // two identical requests can be compared.
+        config(['session.lottery' => [0, 100]]);
 
         Route::middleware('web')->get('/_test/locale', fn () => app()->getLocale());
     }
