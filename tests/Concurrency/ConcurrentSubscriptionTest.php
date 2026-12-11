@@ -2,13 +2,21 @@
 
 namespace Tests\Concurrency;
 
+use App\Models\CashClosing;
+use App\Models\CashClosingAdjustment;
+use App\Models\CashClosingItem;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Refund;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Services\CashClosingService;
+use App\Services\FinancialReportService;
+use App\Services\StaffService;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Process\Process;
@@ -171,6 +179,353 @@ class ConcurrentSubscriptionTest extends TestCase
 
         $this->assertSame(0, count(array_filter($results, fn ($r) => $r['result'] === 'error')), json_encode($results, JSON_UNESCAPED_UNICODE));
         $this->assertSame(1, User::where('role', 'admin')->where('is_active', true)->count());
+    }
+
+    public function test_deactivating_a_drawer_owner_while_refunds_leave_it_neither_deadlocks_nor_slips_through(): void
+    {
+        $admin = User::query()->orderBy('id')->first();
+        $cashier = User::factory()->cashier()->create();
+        $payments = collect(range(1, self::WORKERS / 2))->map(fn () => Payment::factory()->paid()->create(['amount' => '50.00']));
+
+        // Half the workers refund from the cashier's drawer, the other half
+        // deactivate the cashier (as the admin).
+        $results = $this->runParallel(fn (int $i) => $i % 2 === 0
+            ? ['refund-from', $payments[intdiv($i, 2)]->id, (string) $cashier->id]
+            : ['deactivate-staff', $cashier->id, (string) $admin->id]);
+
+        $refunds = Refund::where('refunded_from_user_id', $cashier->id)->count();
+        $this->assertResults($results, ok: $refunds + 1, business: self::WORKERS - $refunds - 1);
+        $this->assertFalse($cashier->fresh()->is_active);
+        // No refund from the cashier's drawer was recorded after the deactivation.
+        $this->assertSame(0, Refund::where('refunded_from_user_id', $cashier->id)->where('created_at', '>', $cashier->fresh()->deactivated_at)->count());
+    }
+
+    public function test_parallel_closings_of_one_drawer_and_day_close_it_once(): void
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+        $admin = User::query()->orderBy('id')->first();
+        Payment::factory()->count(3)->paid()->create(['paid_by' => $admin->id, 'amount' => '10.00']);
+
+        $results = $this->runParallel(fn (int $i) => ['close-cash', $admin->id, "close-$i"]);
+
+        $this->assertResults($results, ok: 1, business: self::WORKERS - 1);
+        $this->assertSame(1, CashClosing::count());
+        $this->assertSame(3, CashClosingItem::count());
+        $this->assertSame('30.00', CashClosing::sole()->cash_paid);
+    }
+
+    public function test_closing_while_payments_are_recorded_counts_every_payment_exactly_once(): void
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+        $admin = User::query()->orderBy('id')->first();
+        $invoices = collect(range(1, self::WORKERS - 1))->map(fn () => Payment::factory()->create(['status' => 'unpaid', 'amount' => '10.00']));
+
+        // Worker 0 closes the admin's drawer while the others record payments
+        // (as that admin) for seven different invoices.
+        $results = $this->runParallel(fn (int $i) => $i === 0 ? ['close-cash', $admin->id, 'close'] : ['pay', $invoices[$i - 1]->id, "pay-$i"]);
+
+        $this->assertResults($results, ok: self::WORKERS, business: 0);
+        $this->assertSame(self::WORKERS - 1, Payment::where('status', 'paid')->where('paid_by', $admin->id)->count());
+
+        // Whatever the first closing missed is counted by the next one, once.
+        $this->travel(1)->days();
+        app(CashClosingService::class)->close($admin, $admin, FinancialReportService::today()->format('Y-m-d'), '0');
+
+        $this->assertSame(2, CashClosing::count());
+        $this->assertSame($invoices->pluck('id')->sort()->values()->all(), CashClosingItem::orderBy('payment_id')->pluck('payment_id')->all());
+        $this->assertSame('70.00', number_format((float) CashClosing::sum('cash_paid'), 2, '.', ''));
+    }
+
+    public function test_closing_while_refunds_are_recorded_counts_every_refund_exactly_once(): void
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+        $admin = User::query()->orderBy('id')->first();
+        $payments = collect(range(1, self::WORKERS - 1))->map(fn () => Payment::factory()->paid()->create(['amount' => '50.00']));
+
+        // Worker 0 closes the admin's drawer while the others refund 30.00
+        // of seven payments from that drawer.
+        $results = $this->runParallel(fn (int $i) => $i === 0 ? ['close-cash', $admin->id, 'close'] : ['refund', $payments[$i - 1]->id, "refund-$i"]);
+
+        $this->assertResults($results, ok: self::WORKERS, business: 0);
+        $this->assertSame(self::WORKERS - 1, Refund::count());
+
+        $this->travel(1)->days();
+        app(CashClosingService::class)->close($admin, $admin, FinancialReportService::today()->format('Y-m-d'), '0');
+
+        $this->assertSame(Refund::orderBy('id')->pluck('id')->all(), CashClosingItem::whereNotNull('refund_id')->orderBy('refund_id')->pluck('refund_id')->all());
+        $this->assertSame('210.00', number_format((float) CashClosing::sum('cash_refunded'), 2, '.', ''));
+    }
+
+    // ---- The acting account changes while the operation runs ----------
+    //
+    // Half the workers run an operation as admin B (loaded before the start,
+    // like an already authorised request); the other half have the first
+    // admin deactivate or demote B at the same moment. Whatever wins, nothing
+    // may be recorded by B after the change committed, the operations that
+    // lose get the normal Arabic refusal, and nothing deadlocks or errors.
+
+    public function test_deactivating_or_demoting_the_refunding_admin_during_refunds(): void
+    {
+        foreach (['deactivate-staff', 'demote-staff'] as $change) {
+            $b = User::factory()->admin()->create();
+            $payments = collect(range(1, self::WORKERS / 2))->map(fn () => Payment::factory()->paid()->create(['amount' => '50.00']));
+
+            $this->raceActorChange($b, $change, fn (int $n) => ['refund-as', $payments[$n]->id, (string) $b->id],
+                'لم تعد تملك صلاحية استرداد الدفعات.', fn () => Refund::where('refunded_by', $b->id)->pluck('created_at'));
+        }
+    }
+
+    public function test_deactivating_or_demoting_an_admin_closing_other_drawers(): void
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+
+        foreach (['deactivate-staff', 'demote-staff'] as $change) {
+            $b = User::factory()->admin()->create();
+            $owners = collect(range(1, self::WORKERS / 2))->map(function () {
+                $cashier = User::factory()->cashier()->create();
+                Payment::factory()->paid()->create(['amount' => '10.00', 'paid_by' => $cashier->id]);
+
+                return $cashier;
+            });
+
+            $this->raceActorChange($b, $change, fn (int $n) => ['close-cash-for', $owners[$n]->id, (string) $b->id],
+                $change === 'deactivate-staff' ? 'لم تعد تملك صلاحية إغلاق الصندوق، فحسابك معطّل.' : 'لم تعد تملك صلاحية إغلاق صندوق موظف آخر.',
+                fn () => CashClosing::where('closed_by', $b->id)->pluck('closed_at'));
+        }
+    }
+
+    public function test_deactivating_a_staff_member_while_they_close_their_own_drawer(): void
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+        $admin = User::query()->orderBy('id')->first();
+        $cashier = User::factory()->cashier()->create();
+        Payment::factory()->paid()->create(['amount' => '10.00', 'paid_by' => $cashier->id]);
+
+        // Worker 0 closes the cashier's own drawer; the others deactivate the cashier.
+        $results = $this->runParallel(fn (int $i) => $i === 0 ? ['close-cash', $cashier->id, 'own'] : ['deactivate-staff', $cashier->id, (string) $admin->id]);
+
+        $this->assertSame(0, count(array_filter($results, fn ($r) => $r['result'] === 'error')), json_encode($results, JSON_UNESCAPED_UNICODE));
+        $deactivatedAt = $cashier->fresh()->deactivated_at;
+        $this->assertNotNull($deactivatedAt);
+        if ($results[0]['result'] === 'ok') {
+            $this->assertFalse(CashClosing::sole()->closed_at->greaterThan($deactivatedAt));
+        } else {
+            $this->assertSame('لم تعد تملك صلاحية إغلاق الصندوق، فحسابك معطّل.', $results[0]['message']);
+            $this->assertSame(0, CashClosing::count());
+        }
+    }
+
+    public function test_deactivating_or_demoting_the_approving_admin(): void
+    {
+        foreach (['deactivate-staff', 'demote-staff'] as $change) {
+            $b = User::factory()->admin()->create();
+            $closings = $this->emptyClosings();
+
+            $this->raceActorChange($b, $change, fn (int $n) => ['approve-closing', $closings[$n]->id, (string) $b->id],
+                'لم تعد تملك صلاحية اعتماد الإغلاق.', fn () => CashClosing::where('approved_by', $b->id)->pluck('approved_at'));
+        }
+    }
+
+    public function test_deactivating_or_demoting_the_correcting_admin(): void
+    {
+        foreach (['deactivate-staff', 'demote-staff'] as $change) {
+            $b = User::factory()->admin()->create();
+            $closings = $this->emptyClosings();
+
+            $this->raceActorChange($b, $change, fn (int $n) => ['adjust-closing', $closings[$n]->id, (string) $b->id],
+                'لم تعد تملك صلاحية إضافة قيد تصحيح.', fn () => CashClosingAdjustment::where('created_by', $b->id)->pluck('created_at'));
+        }
+    }
+
+    /**
+     * Deterministic version: another admin deactivates or demotes B in a
+     * transaction that is not committed yet (holding B's row lock, or
+     * SQLite's write lock). B's request, already authorised with B loaded as
+     * active admin, starts and must wait on that lock. Once the change
+     * commits, the request has to re-read B on the locked row and refuse:
+     * without that re-check it would be recorded by an account that had
+     * just lost the right.
+     */
+    public function test_an_operation_waiting_on_its_actors_row_is_refused_once_the_change_commits(): void
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+        $admin = User::query()->orderBy('id')->first();
+
+        $cases = [
+            'refund' => [fn (User $b) => ['refund-as', Payment::factory()->paid()->create(['amount' => '50.00'])->id, (string) $b->id],
+                'لم تعد تملك صلاحية استرداد الدفعات.', fn (User $b) => Refund::where('refunded_by', $b->id)->count()],
+            'close for another' => [function (User $b) {
+                $cashier = User::factory()->cashier()->create();
+                Payment::factory()->paid()->create(['amount' => '10.00', 'paid_by' => $cashier->id]);
+
+                return ['close-cash-for', $cashier->id, (string) $b->id];
+            }, null, fn (User $b) => CashClosing::where('closed_by', $b->id)->count()],
+            'approve' => [fn (User $b) => ['approve-closing', $this->emptyClosings()->first()->id, (string) $b->id],
+                'لم تعد تملك صلاحية اعتماد الإغلاق.', fn (User $b) => CashClosing::where('approved_by', $b->id)->count()],
+            'correct' => [fn (User $b) => ['adjust-closing', $this->emptyClosings()->first()->id, (string) $b->id],
+                'لم تعد تملك صلاحية إضافة قيد تصحيح.', fn (User $b) => CashClosingAdjustment::where('created_by', $b->id)->count()],
+        ];
+
+        foreach ($cases as $name => [$operation, $refusal, $recorded]) {
+            foreach (['deactivate', 'demote'] as $change) {
+                $b = User::factory()->admin()->create();
+                [$action, $id, $key] = $operation($b);
+                $expected = $refusal ?? ($change === 'deactivate' ? 'لم تعد تملك صلاحية إغلاق الصندوق، فحسابك معطّل.' : 'لم تعد تملك صلاحية إغلاق صندوق موظف آخر.');
+
+                $result = $this->runWhileActorChangeIsUncommitted($admin, $b, $change, $action, $id, $key, "{$name} / {$change}");
+
+                $this->assertSame(['business', $expected], [$result['result'], $result['message']], "{$name} / {$change}");
+                $this->assertSame(0, $recorded($b), "{$name} / {$change}");
+            }
+        }
+
+        // A staff member closing their own drawer while being deactivated.
+        $cashier = User::factory()->cashier()->create();
+        Payment::factory()->paid()->create(['amount' => '10.00', 'paid_by' => $cashier->id]);
+        $result = $this->runWhileActorChangeIsUncommitted($admin, $cashier, 'deactivate', 'close-cash', $cashier->id, 'own', 'close own / deactivate');
+        $this->assertSame(['business', 'لم تعد تملك صلاحية إغلاق الصندوق، فحسابك معطّل.'], [$result['result'], $result['message']]);
+        $this->assertSame(0, CashClosing::where('user_id', $cashier->id)->count());
+    }
+
+    // ---- Self-approval of an admin's own closing (owner's rule) --------
+    //
+    // Admin A may approve their own closing only while no other admin is
+    // active. The decision must hold against B being deactivated or demoted
+    // at the same moment.
+
+    /**
+     * Deterministic: A deactivates or demotes B in a transaction that is not
+     * committed yet. A's self-approval starts and must wait on the admins'
+     * rows. If the change commits, A is now the only active admin and may
+     * approve; if it is rolled back, B is still an active admin and the
+     * approval is refused.
+     */
+    public function test_self_approval_waits_for_a_change_of_the_other_admin_and_decides_on_its_outcome(): void
+    {
+        $a = User::query()->orderBy('id')->first();
+        $b = User::factory()->admin()->create();
+        $closings = $this->ownClosings($a, 4);
+
+        foreach ([['deactivate', true], ['deactivate', false], ['demote', true], ['demote', false]] as $n => [$change, $commit]) {
+            $label = "{$change} ".($commit ? 'committed' : 'rolled back');
+            $result = $this->runWhileActorChangeIsUncommitted($a, $b, $change, 'approve-closing', $closings[$n]->id, (string) $a->id, $label, $commit);
+
+            $this->assertSame($commit ? ['ok', ''] : ['business', CashClosingService::SELF_APPROVAL_REFUSED], [$result['result'], $result['message']], $label);
+            $this->assertSame($commit ? CashClosing::STATUS_APPROVED : CashClosing::STATUS_SUBMITTED, $closings[$n]->fresh()->status, $label);
+
+            DB::table('users')->where('id', $b->id)->update(['is_active' => true, 'role' => User::ROLE_ADMIN]);
+        }
+    }
+
+    public function test_self_approvals_racing_the_other_admins_deactivation_or_demotion_never_bypass_the_rule(): void
+    {
+        $a = User::query()->orderBy('id')->first();
+
+        foreach (['deactivate-staff', 'demote-staff'] as $change) {
+            $b = User::factory()->admin()->create();
+            $closings = $this->ownClosings($a, self::WORKERS / 2);
+
+            // Half the workers: A approves one of A's own closings; the other
+            // half: A deactivates or demotes B.
+            $results = $this->runParallel(fn (int $i) => $i % 2 === 0
+                ? ['approve-closing', $closings[intdiv($i, 2)]->id, (string) $a->id]
+                : [$change, $b->id, (string) $a->id]);
+            $summary = $change.' '.json_encode($results, JSON_UNESCAPED_UNICODE);
+
+            $this->assertSame(0, count(array_filter($results, fn ($r) => $r['result'] === 'error')), $summary);
+            foreach ($results as $i => $result) {
+                if ($i % 2 === 0 && $result['result'] === 'business') {
+                    $this->assertSame(CashClosingService::SELF_APPROVAL_REFUSED, $result['message'], $summary);
+                }
+            }
+
+            // Every self-approval happened once B no longer counted.
+            $fresh = $b->fresh();
+            $changedAt = $change === 'deactivate-staff' ? $fresh->deactivated_at : $fresh->updated_at;
+            foreach ($closings as $closing) {
+                $closing = $closing->fresh();
+                if ($closing->isApproved()) {
+                    $this->assertSame($a->id, $closing->approved_by, $summary);
+                    $this->assertFalse($closing->approved_at->lessThan($changedAt), "Approved at {$closing->approved_at} while B still counted (changed at {$changedAt}). {$summary}");
+                }
+            }
+            $this->assertSame(count(array_filter($results, fn ($r, $i) => $i % 2 === 0 && $r['result'] === 'ok', ARRAY_FILTER_USE_BOTH)),
+                $closings->filter(fn ($c) => $c->fresh()->isApproved())->count(), $summary);
+        }
+    }
+
+    /** $count submitted closings of $owner's own drawer, for consecutive past days, oldest first. */
+    private function ownClosings(User $owner, int $count): Collection
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+        $last = CashClosing::where('user_id', $owner->id)->max('business_date');
+        $first = $last === null ? FinancialReportService::today()->subDays(30) : Carbon::parse($last)->addDay();
+
+        return collect(range(0, $count - 1))->map(fn (int $n) => app(CashClosingService::class)
+            ->close($owner, $owner, $first->copy()->addDays($n)->format('Y-m-d'), '0'));
+    }
+
+    /** @return array{result: string, message: string} */
+    private function runWhileActorChangeIsUncommitted(User $admin, User $actor, string $change, string $action, int $id, string $key, string $label, bool $commit = true): array
+    {
+        DB::beginTransaction();
+        $change === 'deactivate'
+            ? app(StaffService::class)->setActive($admin, $actor, false)
+            : app(StaffService::class)->updateStaff($admin, $actor, $actor->name, User::ROLE_CASHIER);
+
+        $worker = $this->worker($action, $id, $key, microtime(true));
+        $worker->start();
+
+        usleep(1_500_000);
+        $this->assertTrue($worker->isRunning(), "{$label}: the request should wait for the account change: ".$worker->getOutput().$worker->getErrorOutput());
+
+        $commit ? DB::commit() : DB::rollBack();
+        $worker->wait();
+
+        return $this->parse($worker);
+    }
+
+    /** Four empty closings of today, by four new cashiers, closed by the first admin. */
+    private function emptyClosings(): Collection
+    {
+        config(['app.cash_closing_start_date' => '2000-01-01']);
+        $admin = User::query()->orderBy('id')->first();
+
+        return collect(range(1, self::WORKERS / 2))->map(fn () => app(CashClosingService::class)
+            ->close(User::factory()->cashier()->create(), $admin, FinancialReportService::today()->format('Y-m-d'), '0'));
+    }
+
+    /**
+     * @param  callable(int): array{0: string, 1: int, 2: string}  $operation  the n-th operation (0..3), run as $actor
+     * @param  callable(): Collection<int, mixed>  $recordedAt  when each record $actor made was written, read after the race
+     */
+    private function raceActorChange(User $actor, string $change, callable $operation, string $refusal, callable $recordedAt): void
+    {
+        $admin = User::query()->orderBy('id')->first();
+        $results = $this->runParallel(fn (int $i) => $i % 2 === 0 ? $operation(intdiv($i, 2)) : [$change, $actor->id, (string) $admin->id]);
+        $summary = $change.' '.json_encode($results, JSON_UNESCAPED_UNICODE);
+
+        $this->assertSame(0, count(array_filter($results, fn ($r) => $r['result'] === 'error')), $summary);
+
+        $fresh = $actor->fresh();
+        $changedAt = $change === 'deactivate-staff' ? $fresh->deactivated_at : $fresh->updated_at;
+        $this->assertTrue($change === 'deactivate-staff' ? ! $fresh->is_active : $fresh->role === User::ROLE_CASHIER, $summary);
+
+        $operations = array_values(array_filter($results, fn ($r, $i) => $i % 2 === 0, ARRAY_FILTER_USE_BOTH));
+        $ok = count(array_filter($operations, fn ($r) => $r['result'] === 'ok'));
+        foreach ($operations as $result) {
+            if ($result['result'] === 'business') {
+                $this->assertSame($refusal, $result['message'], $summary);
+            }
+        }
+
+        // Every operation that succeeded is recorded, and none was written
+        // after the change committed.
+        $times = $recordedAt();
+        $this->assertCount($ok, $times, $summary);
+        foreach ($times as $time) {
+            $this->assertFalse(Carbon::parse($time)->greaterThan($changedAt), "Recorded at {$time}, after the change at {$changedAt}. {$summary}");
+        }
     }
 
     /**

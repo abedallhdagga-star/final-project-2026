@@ -16,15 +16,33 @@ use Illuminate\Support\Facades\DB;
  * belongs to keeps its status, amount and every other value. Several
  * partial refunds are allowed while their total stays within the amount
  * paid. A refund never cancels the subscription.
+ *
+ * Each refund records who recorded it ($user, the logged-in admin), whose
+ * cash drawer the money left ($refundedFrom, an active staff account) and
+ * how it was given back ($method). The daily cash closing deducts it from
+ * that drawer, under that method.
  */
 class RefundService
 {
     use LocksPayments;
 
-    public function refund(Payment $payment, User $user, string $amount, string $reason, ?string $idempotencyKey = null): Refund
-    {
+    public const METHODS = ['cash', 'card', 'transfer'];
+
+    public function refund(
+        Payment $payment,
+        User $user,
+        string $amount,
+        string $reason,
+        User $refundedFrom,
+        string $method,
+        ?string $idempotencyKey = null,
+    ): Refund {
+        if (! in_array($method, self::METHODS, true)) {
+            throw new BusinessRuleException('وسيلة الاسترداد غير صالحة.');
+        }
+
         try {
-            return DB::transaction(function () use ($payment, $user, $amount, $reason, $idempotencyKey) {
+            return DB::transaction(function () use ($payment, $user, $amount, $reason, $refundedFrom, $method, $idempotencyKey) {
                 // Lock the payment first, then sum its refunds: a second
                 // refund of the same payment waits here and sees this one.
                 $locked = $this->lockPayment($payment->id);
@@ -48,12 +66,37 @@ class RefundService
                     );
                 }
 
+                // Re-read the drawer owner inside the transaction, after the
+                // payment lock. The shared locks keep the account from being
+                // deactivated until this refund is committed. They cover the
+                // refunding admin too, in id order like StaffService's locks:
+                // inserting the refund takes shared locks on both users rows
+                // for its foreign keys anyway, and taking them in a different
+                // order than a concurrent deactivation could deadlock.
+                $users = User::whereIn('id', array_values(array_unique([$user->id, $refundedFrom->id])))
+                    ->orderBy('id')->sharedLock()->get();
+
+                // The refunding admin is re-read on the locked row too: an
+                // account deactivated or demoted since the request started
+                // can no longer refund.
+                $actor = $users->firstWhere('id', $user->id);
+                if ($actor === null || ! $actor->isActive() || ! $actor->isAdmin()) {
+                    throw new BusinessRuleException('لم تعد تملك صلاحية استرداد الدفعات.');
+                }
+
+                $drawer = $users->firstWhere('id', $refundedFrom->id);
+                if ($drawer === null || ! $drawer->isActive() || ! in_array($drawer->role, User::ROLES, true)) {
+                    throw new BusinessRuleException('الموظف المحدد كمصدر للمبلغ غير موجود أو حسابه معطّل.');
+                }
+
                 return Refund::create([
                     'payment_id' => $locked->id,
                     'amount' => self::fromCents($cents),
                     'reason' => $reason,
                     'refunded_by' => $user->id,
                     'refunded_at' => Carbon::now(),
+                    'refunded_from_user_id' => $drawer->id,
+                    'refund_method' => $method,
                     'idempotency_key' => $idempotencyKey,
                 ]);
             });

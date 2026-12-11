@@ -9,17 +9,28 @@
  *           pay, cancel-invoice, refund (id = payment id; refund is 30.00, key = idempotency key),
  *           cancel-subscription (id = subscription id). Every action runs as the first admin.
  *   staff actions: deactivate-staff, demote-staff (id = target user id, key = acting admin's user id).
+ *   refund-from: refunds 30.00 of payment `id` in cash from the drawer of user `key`, as the first admin.
+ *   close-cash: closes the drawer of user `id` for today (Africa/Cairo), as that user, counted cash 0,
+ *           key = idempotency key. The cash closing start date is 2000-01-01 in every worker.
+ *   actions run as user `key` (loaded before the start time, like a request that was already
+ *   authorised when another admin changes that account):
+ *     refund-as: refunds 30.00 of payment `id` in cash from the first admin's drawer.
+ *     close-cash-for: closes the drawer of user `id` for today, counted cash 0.
+ *     approve-closing / adjust-closing: approves closing `id` / adds a 1.00 correction to it.
  *
  * Prints one JSON line: {"result": "ok" | "business" | "error", "message": "..."}.
  */
 
 use App\Exceptions\BusinessRuleException;
+use App\Models\CashClosing;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\CancellationService;
+use App\Services\CashClosingService;
+use App\Services\FinancialReportService;
 use App\Services\RefundService;
 use App\Services\StaffService;
 use App\Services\SubscriptionService;
@@ -34,13 +45,18 @@ $app->make(Kernel::class)->bootstrap();
 $key = $key === '-' ? null : $key;
 
 $service = $app->make(SubscriptionService::class);
+config(['app.cash_closing_start_date' => '2000-01-01']);
 
 // Load everything first, then wait for the shared start time so all workers
 // hit the service at (almost) the same moment.
-$onPayment = in_array($action, ['pay', 'cancel-invoice', 'refund'], true);
+$onPayment = in_array($action, ['pay', 'cancel-invoice', 'refund', 'refund-from', 'refund-as'], true);
 $onSubscription = in_array($action, ['renew', 'cancel-subscription'], true);
 $onStaff = in_array($action, ['deactivate-staff', 'demote-staff'], true);
-$member = $onPayment || $onSubscription || $onStaff ? null : Member::findOrFail((int) $id);
+$drawerOwner = in_array($action, ['close-cash', 'close-cash-for'], true) ? User::findOrFail((int) $id) : null;
+$onClosing = in_array($action, ['approve-closing', 'adjust-closing'], true);
+$closing = $onClosing ? CashClosing::findOrFail((int) $id) : null;
+$actingAs = in_array($action, ['refund-as', 'close-cash-for', 'approve-closing', 'adjust-closing'], true) ? User::findOrFail((int) $key) : null;
+$member = $onPayment || $onSubscription || $onStaff || $drawerOwner || $onClosing ? null : Member::findOrFail((int) $id);
 $subscription = $onSubscription ? Subscription::findOrFail((int) $id) : null;
 $payment = $onPayment ? Payment::findOrFail((int) $id) : null;
 $plan = Plan::query()->orderBy('id')->first();
@@ -61,9 +77,15 @@ try {
         'pay' => $service->recordPayment($payment, $admin, 'cash'),
         'cancel-invoice' => $app->make(CancellationService::class)->cancelInvoice($payment, $admin, 'سبب'),
         'cancel-subscription' => $app->make(CancellationService::class)->cancelSubscription($subscription, $admin, 'سبب'),
-        'refund' => $app->make(RefundService::class)->refund($payment, $admin, '30.00', 'سبب', $key),
+        'refund' => $app->make(RefundService::class)->refund($payment, $admin, '30.00', 'سبب', $admin, 'cash', $key),
         'deactivate-staff' => $app->make(StaffService::class)->setActive($staffActor, $staffTarget, false),
         'demote-staff' => $app->make(StaffService::class)->updateStaff($staffActor, $staffTarget, $staffTarget->name, User::ROLE_CASHIER),
+        'refund-from' => $app->make(RefundService::class)->refund($payment, $admin, '30.00', 'سبب', User::findOrFail((int) $key), 'cash'),
+        'close-cash' => $app->make(CashClosingService::class)->close($drawerOwner, $drawerOwner, FinancialReportService::today()->format('Y-m-d'), '0', null, $key),
+        'refund-as' => $app->make(RefundService::class)->refund($payment, $actingAs, '30.00', 'سبب', $admin, 'cash'),
+        'close-cash-for' => $app->make(CashClosingService::class)->close($drawerOwner, $actingAs, FinancialReportService::today()->format('Y-m-d'), '0'),
+        'approve-closing' => $app->make(CashClosingService::class)->approve($closing, $actingAs),
+        'adjust-closing' => $app->make(CashClosingService::class)->addAdjustment($closing, $actingAs, '1.00', 'سبب'),
     };
     $out = ['result' => 'ok', 'message' => ''];
 } catch (BusinessRuleException $e) {

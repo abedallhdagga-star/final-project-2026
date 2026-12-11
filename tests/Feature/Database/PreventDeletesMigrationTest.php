@@ -20,14 +20,16 @@ class PreventDeletesMigrationTest extends TestCase
         return require database_path('migrations/'.$file);
     }
 
+    /** Triggers of this migration only (refunds and cash closings have their own, from later migrations). */
     private function triggerCount(): int
     {
-        return match (DB::getDriverName()) {
-            // The refunds trigger belongs to a later migration.
-            'sqlite' => DB::table('sqlite_master')->where('type', 'trigger')->where('name', 'like', 'prevent_%')->where('name', 'not like', '%_refunds')->count(),
-            'pgsql' => count(DB::select("select 1 from pg_trigger where not tgisinternal and tgname like 'prevent\\_%' and tgname not like '%\\_refunds'")),
-            default => count(DB::select("select 1 from information_schema.triggers where trigger_schema = database() and trigger_name like 'prevent\\_%' and trigger_name not like '%\\_refunds'")),
+        $names = match (DB::getDriverName()) {
+            'sqlite' => DB::table('sqlite_master')->where('type', 'trigger')->pluck('name'),
+            'pgsql' => collect(DB::select('select tgname as name from pg_trigger where not tgisinternal'))->pluck('name'),
+            default => collect(DB::select('select trigger_name as name from information_schema.triggers where trigger_schema = database()'))->pluck('name'),
         };
+
+        return $names->filter(fn ($name) => preg_match('/^prevent_(delete|truncate)_(members|subscriptions|payments)$/', $name))->count();
     }
 
     /**
@@ -58,8 +60,13 @@ class PreventDeletesMigrationTest extends TestCase
         $before = $this->rows();
         $this->assertSame($expected, $this->triggerCount());
 
-        // Roll back in migration order: the (empty) refunds table uses the
-        // PostgreSQL trigger function that this migration's down() drops.
+        // Roll back in migration order: the (empty) refunds and cash closing
+        // tables use the PostgreSQL trigger function that this migration's
+        // down() drops.
+        $cashClosing = $this->migration('2026_12_10_000013_create_cash_closing_tables.php');
+        $cashClosing->down();
+        $refundSource = $this->migration('2026_12_10_000012_add_refund_source_and_method.php');
+        $refundSource->down();
         $reportIndexes = $this->migration('2026_12_10_000010_add_report_indexes.php');
         $reportIndexes->down();
         $refunds = $this->migration('2026_12_10_000009_create_refunds_table.php');
@@ -75,6 +82,8 @@ class PreventDeletesMigrationTest extends TestCase
 
         $refunds->up();
         $reportIndexes->up();
+        $refundSource->up();
+        $cashClosing->up();
     }
 
     public function test_rebuilding_tables_for_foreign_keys_keeps_the_triggers(): void

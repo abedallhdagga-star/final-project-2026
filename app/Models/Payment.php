@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use LogicException;
 
 class Payment extends Model
@@ -87,5 +88,11 @@ class Payment extends Model
     public function refunds(): HasMany
     {
         return $this->hasMany(Refund::class)->orderBy('refunded_at')->orderBy('id');
+    }
+
+    /** The daily cash closing that counted this payment, if any (read only). */
+    public function cashClosingItem(): HasOne
+    {
+        return $this->hasOne(CashClosingItem::class);
     }
 }

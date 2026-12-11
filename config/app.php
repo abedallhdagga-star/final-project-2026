@@ -71,6 +71,11 @@ return [
     // still stored in UTC; only report periods and displayed times use it.
     'report_timezone' => env('APP_REPORT_TIMEZONE', 'Africa/Cairo'),
 
+    // First business day (Y-m-d, in report_timezone) of the daily cash
+    // closing. Payments and refunds before it are never counted by any
+    // closing. Closing is refused until it is set.
+    'cash_closing_start_date' => env('CASH_CLOSING_START_DATE'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

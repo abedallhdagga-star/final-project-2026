@@ -72,13 +72,21 @@ class FinancialRecordProtectionTest extends TestCase
 
     public function test_every_foreign_key_to_members_and_subscriptions_restricts_deletes(): void
     {
-        $rules = collect(['subscriptions', 'payments', 'refunds'])
+        $rules = collect(['subscriptions', 'payments', 'refunds', 'cash_closings', 'cash_closing_items', 'cash_closing_adjustments'])
             ->flatMap(fn (string $table) => collect(Schema::getForeignKeys($table))
                 ->mapWithKeys(fn (array $fk) => [$table.'.'.implode(',', $fk['columns']) => strtolower($fk['on_delete'])]))
             ->sortKeys()
             ->all();
 
         $this->assertSame([
+            'cash_closing_adjustments.cash_closing_id' => 'restrict',
+            'cash_closing_adjustments.created_by' => 'restrict',
+            'cash_closing_items.cash_closing_id' => 'restrict',
+            'cash_closing_items.payment_id' => 'restrict',
+            'cash_closing_items.refund_id' => 'restrict',
+            'cash_closings.approved_by' => 'restrict',
+            'cash_closings.closed_by' => 'restrict',
+            'cash_closings.user_id' => 'restrict',
             'payments.cancelled_by' => 'restrict',
             'payments.created_by' => 'restrict',
             'payments.member_id' => 'restrict',
@@ -86,6 +94,7 @@ class FinancialRecordProtectionTest extends TestCase
             'payments.subscription_id' => 'restrict',
             'refunds.payment_id' => 'restrict',
             'refunds.refunded_by' => 'restrict',
+            'refunds.refunded_from_user_id' => 'restrict',
             'subscriptions.cancelled_by' => 'restrict',
             'subscriptions.created_by' => 'restrict',
             'subscriptions.member_id' => 'restrict',

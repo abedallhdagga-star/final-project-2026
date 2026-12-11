@@ -79,7 +79,7 @@ class DashboardTest extends TestCase
                 $paid = Payment::factory()->for($member)->for($subscription)->paid()->create(['created_by' => $staff->id, 'paid_by' => $staff->id]);
                 Payment::factory()->for($member)->for($subscription)->create(['status' => 'unpaid', 'created_by' => $staff->id]);
                 // Refunds and cancellations are eager loaded with their users.
-                Refund::factory()->count(2)->for($paid)->create(['refunded_by' => $staff->id, 'amount' => 1]);
+                Refund::factory()->count(2)->for($paid)->create(['refunded_by' => $staff->id, 'refunded_from_user_id' => $staff->id, 'refund_method' => 'cash', 'amount' => 1]);
                 $cancelled = Subscription::factory()->for($member)->for($plan)->create([
                     'status' => 'cancelled', 'cancelled_at' => now(), 'cancelled_by' => $staff->id, 'cancellation_reason' => 'سبب',
                 ]);
@@ -108,7 +108,7 @@ class DashboardTest extends TestCase
         $many = $this->withoutListeners($count);
 
         $this->assertSame($few, $many, "Dashboard ran $few queries with 3 members and $many with 43.");
-        $this->assertLessThanOrEqual(22, $many, "Dashboard ran $many queries.");
+        $this->assertLessThanOrEqual(24, $many, "Dashboard ran $many queries.");
     }
 
     public function test_subscriptions_and_payments_tables_are_paginated_in_the_database(): void

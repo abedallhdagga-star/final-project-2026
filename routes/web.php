@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountPasswordController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\CashClosingController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\PaymentController;
@@ -46,6 +47,19 @@ Route::middleware(['auth', 'auth.session', 'active', 'password.changed'])->group
     Route::get('/reports/export', [ReportController::class, 'export'])
         ->middleware('can:export-reports')
         ->name('reports.export');
+
+    // Daily cash closing. Staff see their own drawer; admins see every
+    // closing. A single closing is shown to its owner and to admins
+    // (view-cash-closing, checked in the controller).
+    Route::get('/cash-closing', [CashClosingController::class, 'own'])
+        ->middleware('can:close-own-cash')
+        ->name('cash-closing.own');
+    Route::get('/cash-closings', [CashClosingController::class, 'index'])
+        ->middleware('can:view-cash-closings')
+        ->name('cash-closings.index');
+    Route::get('/cash-closings/{closing}', [CashClosingController::class, 'show'])
+        ->middleware('can:close-own-cash')
+        ->name('cash-closings.show');
 
     // Every state-changing route needs a permission and is rate limited.
     Route::middleware('throttle:staff-writes')->group(function () {
@@ -119,5 +133,19 @@ Route::middleware(['auth', 'auth.session', 'active', 'password.changed'])->group
         Route::post('/payments/{payment}/refunds', [RefundController::class, 'store'])
             ->middleware('can:refund-payment')
             ->name('payments.refunds.store');
+
+        // Cash closings are never edited or deleted: there is no such route.
+        Route::post('/cash-closing', [CashClosingController::class, 'storeOwn'])
+            ->middleware('can:close-own-cash')
+            ->name('cash-closing.store');
+        Route::post('/cash-closings/users/{user}', [CashClosingController::class, 'storeFor'])
+            ->middleware('can:close-cash-for-others')
+            ->name('cash-closings.store-for');
+        Route::post('/cash-closings/{closing}/approve', [CashClosingController::class, 'approve'])
+            ->middleware('can:approve-cash-closing')
+            ->name('cash-closings.approve');
+        Route::post('/cash-closings/{closing}/adjustments', [CashClosingController::class, 'storeAdjustment'])
+            ->middleware('can:approve-cash-closing')
+            ->name('cash-closings.adjustments.store');
     });
 });

@@ -91,6 +91,12 @@
             @can('manage-staff')
                 <a class="btn-plain topbar-link" href="{{ route('staff.index') }}">الموظفون</a>
             @endcan
+            @can('close-own-cash')
+                <a class="btn-plain topbar-link" href="{{ route('cash-closing.own') }}">إغلاق الصندوق</a>
+            @endcan
+            @can('view-cash-closings')
+                <a class="btn-plain topbar-link" href="{{ route('cash-closings.index') }}">إغلاقات الصندوق</a>
+            @endcan
             <a class="btn-plain topbar-link" href="{{ route('account.password.edit') }}">كلمة المرور</a>
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
                 @csrf
@@ -475,7 +481,13 @@
                             <div class="audit-note">ملغاة في {{ $payment->cancelled_at->format('Y-m-d H:i') }} بواسطة {{ $payment->cancelledBy?->name }}<br>السبب: {{ $payment->cancellation_reason }}</div>
                         @endif
                         @foreach($payment->refunds as $refund)
-                            <div class="audit-note">استرداد {{ $refund->amount }} في {{ $refund->refunded_at->format('Y-m-d H:i') }} بواسطة {{ $refund->refundedBy?->name }}<br>السبب: {{ $refund->reason }}</div>
+                            <div class="audit-note">استرداد {{ $refund->amount }} في {{ $refund->refunded_at->format('Y-m-d H:i') }} بواسطة {{ $refund->refundedBy?->name }}<br>
+                                @if($refund->refunded_from_user_id)
+                                    من صندوق: {{ $refund->refundedFrom?->name }} · الوسيلة: {{ \App\Http\Controllers\ReportController::METHOD_LABELS[$refund->refund_method] ?? $refund->refund_method }}<br>
+                                @else
+                                    الصندوق والوسيلة: غير مسجّلين (استرداد قديم)<br>
+                                @endif
+                                السبب: {{ $refund->reason }}</div>
                         @endforeach
                     </td>
                     <td>
@@ -525,6 +537,21 @@
                                     @csrf
                                     <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                                     <label>المبلغ (الحد الأقصى {{ number_format((float) $payment->amount - (float) \App\Services\RefundService::refundedAmount($payment), 2, '.', '') }})<input type="number" name="amount" step="0.01" min="0.01" required></label>
+                                    <label>من صندوق (الموظف الذي خرج المبلغ من درجه)
+                                        <select name="refunded_from_user_id" required>
+                                            @php $defaultSource = $refundSources->contains('id', $payment->paid_by) ? $payment->paid_by : auth()->id(); @endphp
+                                            @foreach($refundSources as $source)
+                                                <option value="{{ $source->id }}" @selected($source->id === $defaultSource)>{{ $source->name }}</option>
+                                            @endforeach
+                                        </select>
+                                    </label>
+                                    <label>وسيلة الاسترداد
+                                        <select name="refund_method" required>
+                                            @foreach(['cash' => 'نقداً', 'card' => 'بطاقة', 'transfer' => 'تحويل بنكي'] as $value => $label)
+                                                <option value="{{ $value }}" @selected($value === ($payment->payment_method ?? 'cash'))>{{ $label }}</option>
+                                            @endforeach
+                                        </select>
+                                    </label>
                                     <label>سبب الاسترداد<textarea name="reason" required maxlength="500" rows="2"></textarea></label>
                                     <button class="btn-danger" type="submit">تأكيد الاسترداد</button>
                                 </form>

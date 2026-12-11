@@ -57,7 +57,7 @@ class AccessControlTest extends TestCase
             'payments.pay' => [route($route, $unpaid), ['payment_method' => 'cash']],
             'payments.cancel' => [route($route, $unpaid), ['reason' => 'سبب']],
             'subscriptions.cancel' => [route($route, $active), ['reason' => 'سبب']],
-            'payments.refunds.store' => [route($route, Payment::factory()->paid()->create(['amount' => 50])), ['amount' => '10', 'reason' => 'سبب']],
+            'payments.refunds.store' => [route($route, Payment::factory()->paid()->create(['amount' => 50])), ['amount' => '10', 'reason' => 'سبب', 'refunded_from_user_id' => User::factory()->cashier()->create()->id, 'refund_method' => 'cash']],
         };
     }
 

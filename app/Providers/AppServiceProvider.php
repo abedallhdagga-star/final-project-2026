@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\CashClosing;
 use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -59,5 +60,13 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('export-reports', $admin); // CSV download of the same reports
         Gate::define('manage-staff', $admin); // staff accounts: list, add, edit, (de)activate, set password
         Gate::define('change-own-password', $staff);
+        // Daily cash closing: everyone closes their own drawer; admins see
+        // all closings, close for others, approve and add corrections.
+        Gate::define('close-own-cash', $staff);
+        Gate::define('view-cash-closings', $admin);
+        Gate::define('close-cash-for-others', $admin);
+        Gate::define('approve-cash-closing', $admin);
+        Gate::define('view-cash-closing', fn (User $user, CashClosing $closing): bool => $user->isActive()
+            && ($user->isAdmin() || $closing->user_id === $user->id));
     }
 }

@@ -7,6 +7,7 @@ use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Refund;
 use App\Models\Subscription;
+use App\Models\User;
 use App\Support\Money;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
@@ -44,15 +45,21 @@ class DashboardController extends Controller
             ->paginate(self::PER_PAGE, ['*'], 'subscriptions_page')
             ->withQueryString();
 
-        $payments = Payment::with(['member:id,name,deleted_at', 'subscription:id,status', 'cancelledBy:id,name', 'createdBy:id,name', 'paidBy:id,name', 'refunds.refundedBy:id,name'])
+        $payments = Payment::with(['member:id,name,deleted_at', 'subscription:id,status', 'cancelledBy:id,name', 'createdBy:id,name', 'paidBy:id,name', 'refunds.refundedBy:id,name', 'refunds.refundedFrom:id,name'])
             ->latest()
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE, ['*'], 'payments_page')
             ->withQueryString();
 
+        // The refund form asks whose cash drawer the money leaves: active
+        // staff accounts only, and only for users who can refund.
+        $refundSources = Gate::allows('refund-payment')
+            ? User::query()->where('is_active', true)->orderBy('name')->get(['id', 'name'])
+            : collect();
+
         $stats = $this->statistics(memberCount: $members->total());
 
-        return view('dashboard', compact('stats', 'members', 'memberOptions', 'plans', 'visiblePlans', 'subscriptions', 'payments'));
+        return view('dashboard', compact('stats', 'members', 'memberOptions', 'plans', 'visiblePlans', 'subscriptions', 'payments', 'refundSources'));
     }
 
     /**
