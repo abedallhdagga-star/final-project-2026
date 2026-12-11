@@ -9,13 +9,15 @@ use Database\Factories\DiscountFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use LogicException;
 
 /**
  * A discount in the catalogue (phase 11-1), managed by admins through
- * DiscountService. It is not applied to any invoice yet: phase 11-2 adds
- * that, with a permanent snapshot on each invoice, so editing or
- * disabling a discount never changes an invoice already issued.
+ * DiscountService. Staff apply it when an invoice is issued (phase 11-2,
+ * SubscriptionService), which writes a permanent snapshot on that invoice
+ * (PaymentDiscount), so editing or disabling a discount never changes an
+ * invoice already issued.
  *
  * A percent discount has percent_bp (basis points, 1..9999) and no
  * fixed_amount; a fixed one has fixed_amount (> 0) and no percent_bp
@@ -32,6 +34,9 @@ class Discount extends Model
     use HasFactory;
 
     public const TYPES = ['percent', 'fixed'];
+
+    /** The columns a used discount can no longer change. */
+    public const VALUE_COLUMNS = ['type', 'percent_bp', 'fixed_amount', 'plan_id'];
 
     public const TYPE_LABELS = [
         'percent' => 'نسبة مئوية',
@@ -71,12 +76,21 @@ class Discount extends Model
             if ($discount->isDirty('created_by') && $discount->getOriginal('created_by') !== null) {
                 throw new LogicException('Discount created_by is recorded once and cannot be changed.');
             }
+
+            // A used discount keeps its type, value and plan, so it always
+            // matches the snapshots of the invoices that used it.
+            // DiscountService refuses it with a message; this guard stops any
+            // other code path, and the trigger prevent_change_used_discounts
+            // (migration 000017) refuses it in the database.
+            if ($discount->isDirty(self::VALUE_COLUMNS) && $discount->isUsed()) {
+                throw new LogicException('The type, value and plan of a discount used on invoices cannot be changed.');
+            }
         });
 
         // A discount used on an invoice is part of the history and is never
         // deleted. DiscountService refuses it with a message; this guard
-        // stops any other code path. (Phase 11-2 adds the per-invoice
-        // snapshots, a RESTRICT foreign key and the check in isUsed().)
+        // stops any other code path, and the RESTRICT foreign key from
+        // payment_discounts refuses it in the database.
         static::deleting(function (Discount $discount): void {
             if ($discount->isUsed()) {
                 throw new LogicException('Discounts that were used on invoices cannot be deleted.');
@@ -85,14 +99,29 @@ class Discount extends Model
     }
 
     /**
-     * Whether any invoice used this discount. No invoice can use one
-     * before phase 11-2, which adds the per-invoice snapshot table and
-     * answers this from it. Every rule that protects a used discount
-     * (no change of type, value or plan, no delete) asks this one method.
+     * Whether any invoice used this discount (has a snapshot). Every rule
+     * that protects a used discount (no change of type, value or plan, no
+     * delete) asks this one method.
+     *
+     * It is a locking read (FOR SHARE), so inside a transaction it sees
+     * the latest committed snapshot even under MySQL's REPEATABLE READ,
+     * whose plain reads would use the transaction's older read view. A
+     * snapshot is written while its invoice holds a shared lock on the
+     * discount row, and DiscountService asks this after locking that row
+     * FOR UPDATE, so it can't miss an invoice that is still being issued.
      */
     public function isUsed(): bool
     {
-        return false;
+        return PaymentDiscount::query()
+            ->where('discount_id', $this->getKey())
+            ->sharedLock()
+            ->limit(1)
+            ->value('id') !== null;
+    }
+
+    public function paymentDiscounts(): HasMany
+    {
+        return $this->hasMany(PaymentDiscount::class);
     }
 
     public function plan(): BelongsTo

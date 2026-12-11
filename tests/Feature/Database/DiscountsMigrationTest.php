@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use LogicException;
 use RuntimeException;
+use Tests\Feature\Database\Concerns\WithoutPaymentDiscounts;
 use Tests\TestCase;
 use Throwable;
 
@@ -19,7 +20,7 @@ use Throwable;
  */
 class DiscountsMigrationTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseMigrations, WithoutPaymentDiscounts;
 
     private const NOW = '2026-12-01 09:00:00';
 

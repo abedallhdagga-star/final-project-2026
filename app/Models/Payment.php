@@ -109,6 +109,12 @@ class Payment extends Model
         return $this->hasMany(Refund::class)->orderBy('refunded_at')->orderBy('id');
     }
 
+    /** The discount snapshot of this invoice, if it was issued with a discount (phase 11-2). */
+    public function discount(): HasOne
+    {
+        return $this->hasOne(PaymentDiscount::class);
+    }
+
     /** The daily cash closing that counted this payment, if any (read only). */
     public function cashClosingItem(): HasOne
     {

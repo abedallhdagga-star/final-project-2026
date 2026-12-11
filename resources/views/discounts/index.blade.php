@@ -115,7 +115,8 @@
     @endif
 
     <div class="note">
-        هذه قائمة الخصومات المعتمدة. لا يُطبَّق أي خصم على الفواتير في هذه المرحلة، ولا يتغير أي مبلغ.
+        هذه قائمة الخصومات المعتمدة. يختار الموظف الخصم المتاح عند إنشاء اشتراك أو طلب تجديد، وتحتفظ كل فاتورة بنسخة ثابتة منه.
+        الخصم المستخدم في فواتير لا يتغير نوعه أو قيمته أو باقته ولا يُحذف، ويمكن تعديل اسمه وتواريخه وملاحظاته وتعطيله.
         النسبة أقل من 100% بمنزلتين عشريتين على الأكثر، والمبلغ الثابت لباقة محددة يجب أن يكون أقل من سعرها.
         التواريخ بتوقيت فلسطين وتشمل يومي البداية والانتهاء. لإيقاف خصم استخدم التعطيل.
     </div>
@@ -176,6 +177,7 @@
                     <td>#{{ $discount->id }}</td>
                     <td>
                         {{ $discount->name }}
+                        @if($discount->is_used)<span class="badge">مستخدم</span>@endif
                         @if(filled($discount->notes))
                             <div class="audit-note">{{ $discount->notes }}</div>
                         @endif
@@ -211,18 +213,27 @@
                                 @method('PUT')
                                 <label>اسم الخصم</label>
                                 <input type="text" name="name" value="{{ $discount->name }}" required maxlength="100">
+                                @if($discount->is_used)
+                                    {{-- A used discount keeps its type, value and plan: the fields are shown
+                                         disabled and the stored values are sent unchanged. --}}
+                                    <div class="audit-note">هذا الخصم مستخدم في فواتير: لا يمكن تغيير نوعه أو قيمته أو باقته.</div>
+                                    <input type="hidden" name="type" value="{{ $discount->type }}">
+                                    <input type="hidden" name="percent" value="{{ $discount->type === 'percent' ? \App\Support\Percent::format((int) $discount->percent_bp) : '' }}">
+                                    <input type="hidden" name="fixed_amount" value="{{ $discount->type === 'fixed' ? $discount->fixed_amount : '' }}">
+                                    <input type="hidden" name="plan_id" value="{{ $discount->plan_id }}">
+                                @endif
                                 <label>النوع</label>
-                                <select name="type" required>
+                                <select name="type" required @disabled($discount->is_used)>
                                     @foreach($typeOptions as $value => $label)
                                         <option value="{{ $value }}" @selected($discount->type === $value)>{{ $label }}</option>
                                     @endforeach
                                 </select>
                                 <label>النسبة %</label>
-                                <input type="number" name="percent" value="{{ $discount->type === 'percent' ? \App\Support\Percent::format((int) $discount->percent_bp) : '' }}" min="0.01" max="99.99" step="0.01" dir="ltr">
+                                <input type="number" name="percent" value="{{ $discount->type === 'percent' ? \App\Support\Percent::format((int) $discount->percent_bp) : '' }}" min="0.01" max="99.99" step="0.01" dir="ltr" @disabled($discount->is_used)>
                                 <label>المبلغ {{ \App\Support\Currency::label() }}</label>
-                                <input type="number" name="fixed_amount" value="{{ $discount->type === 'fixed' ? $discount->fixed_amount : '' }}" min="0.01" max="99999999.99" step="0.01" dir="ltr">
+                                <input type="number" name="fixed_amount" value="{{ $discount->type === 'fixed' ? $discount->fixed_amount : '' }}" min="0.01" max="99999999.99" step="0.01" dir="ltr" @disabled($discount->is_used)>
                                 <label>الباقة</label>
-                                <select name="plan_id">
+                                <select name="plan_id" @disabled($discount->is_used)>
                                     <option value="">كل الباقات</option>
                                     @foreach($plans as $plan)
                                         <option value="{{ $plan->id }}" @selected($discount->plan_id === $plan->id)>{{ $planLabel($plan) }}</option>
@@ -246,11 +257,13 @@
                                 <button class="btn-success" type="submit">تفعيل</button>
                             @endif
                         </form>
+                        @unless($discount->is_used)
                         <form class="inline-form" method="POST" action="{{ route('discounts.destroy', $discount) }}">
                             @csrf
                             @method('DELETE')
                             <button class="btn-danger" type="submit" onclick="return confirm('حذف هذا الخصم نهائياً؟')">حذف</button>
                         </form>
+                        @endunless
                     </td>
                 </tr>
             @empty

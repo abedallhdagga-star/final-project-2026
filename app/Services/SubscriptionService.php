@@ -3,14 +3,18 @@
 namespace App\Services;
 
 use App\Exceptions\BusinessRuleException;
+use App\Models\Discount;
 use App\Models\Member;
 use App\Models\Payment;
+use App\Models\PaymentDiscount;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\Concerns\LocksMembers;
 use App\Services\Concerns\LocksPayments;
 use App\Support\BusinessDay;
+use App\Support\DiscountCalculator;
+use App\Support\Money;
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +28,10 @@ class SubscriptionService
      * $by is the logged-in staff member (from the authenticated session,
      * never from request input). It is recorded as the subscription's and
      * the invoice's created_by, and as paid_by when paid now.
+     *
+     * With $discountId (phase 11-2) the invoice is issued at the discounted
+     * net amount, and its permanent snapshot (PaymentDiscount) is written in
+     * the same transaction. Without it nothing changes.
      */
     public function createSubscription(
         Member $member,
@@ -31,10 +39,12 @@ class SubscriptionService
         User $by,
         bool $payNow = false,
         ?string $paymentMethod = null,
-        ?string $idempotencyKey = null
+        ?string $idempotencyKey = null,
+        ?int $discountId = null,
+        ?string $discountNote = null,
     ): Subscription {
-        return $this->idempotent($idempotencyKey, function () use ($member, $plan, $by, $payNow, $paymentMethod, $idempotencyKey) {
-            return DB::transaction(function () use ($member, $plan, $by, $payNow, $paymentMethod, $idempotencyKey) {
+        return $this->idempotent($idempotencyKey, function () use ($member, $plan, $by, $payNow, $paymentMethod, $idempotencyKey, $discountId, $discountNote) {
+            return DB::transaction(function () use ($member, $plan, $by, $payNow, $paymentMethod, $idempotencyKey, $discountId, $discountNote) {
                 // Lock the member row so two concurrent requests for the same
                 // member are serialized and the dues check below stays valid.
                 $lockedMember = $this->lockMember($member->id);
@@ -59,6 +69,9 @@ class SubscriptionService
                     throw new BusinessRuleException('يجب تحديد وسيلة الدفع عند اختيار الدفع الفوري.');
                 }
 
+                $discount = $this->discountFor($discountId, $plan);
+                $amounts = $discount ? $this->discountAmounts($discount, $plan) : null;
+
                 // The local business day (Asia/Hebron), not the UTC date.
                 $startsAt = BusinessDay::today();
                 $endsAt = $startsAt->copy()->addDays($plan->duration_days);
@@ -76,7 +89,7 @@ class SubscriptionService
                 $payment = new Payment([
                     'member_id' => $lockedMember->id,
                     'subscription_id' => $subscription->id,
-                    'amount' => $plan->price,
+                    'amount' => $amounts ? Money::format($amounts['net']) : $plan->price,
                     'status' => $payNow ? 'paid' : 'unpaid',
                     'payment_method' => $payNow ? $paymentMethod : null,
                     'paid_at' => $payNow ? now() : null,
@@ -88,6 +101,10 @@ class SubscriptionService
                 $payment->paid_by = $payNow ? $by->id : null;
                 $payment->save();
 
+                if ($discount) {
+                    $this->recordDiscount($payment, $discount, $amounts, $by, $discountNote);
+                }
+
                 return $subscription;
             });
         });
@@ -97,11 +114,20 @@ class SubscriptionService
      * A renewal adds an unpaid invoice to the same subscription (it does not
      * create a new subscription); $by is recorded as that invoice's
      * created_by. Paying it later records paid_by (recordPayment).
+     *
+     * With $discountId the invoice is issued at the discounted net amount
+     * with its snapshot, like createSubscription. The discount must fit the
+     * subscription's plan, which may be inactive by now.
      */
-    public function requestRenewal(Subscription $subscription, User $by, ?string $idempotencyKey = null): Payment
-    {
-        return $this->idempotent($idempotencyKey, function () use ($subscription, $by, $idempotencyKey) {
-            return DB::transaction(function () use ($subscription, $by, $idempotencyKey) {
+    public function requestRenewal(
+        Subscription $subscription,
+        User $by,
+        ?string $idempotencyKey = null,
+        ?int $discountId = null,
+        ?string $discountNote = null,
+    ): Payment {
+        return $this->idempotent($idempotencyKey, function () use ($subscription, $by, $idempotencyKey, $discountId, $discountNote) {
+            return DB::transaction(function () use ($subscription, $by, $idempotencyKey, $discountId, $discountNote) {
                 // Same lock order as createSubscription (member first), then the
                 // subscription, so the checks below use the current state.
                 $member = $this->lockMember($subscription->member_id);
@@ -130,10 +156,13 @@ class SubscriptionService
                     throw new BusinessRuleException('لا يمكن طلب تجديد لاشتراك مجمد أو ملغى.');
                 }
 
+                $discount = $this->discountFor($discountId, $lockedSub->plan);
+                $amounts = $discount ? $this->discountAmounts($discount, $lockedSub->plan) : null;
+
                 $invoice = new Payment([
                     'member_id' => $member->id,
                     'subscription_id' => $lockedSub->id,
-                    'amount' => $lockedSub->plan->price,
+                    'amount' => $amounts ? Money::format($amounts['net']) : $lockedSub->plan->price,
                     'status' => 'unpaid',
                     'notes' => 'تجديد اشتراك: '.$lockedSub->plan->name,
                     'idempotency_key' => $idempotencyKey,
@@ -141,6 +170,10 @@ class SubscriptionService
                 ]);
                 $invoice->created_by = $by->id;
                 $invoice->save();
+
+                if ($discount) {
+                    $this->recordDiscount($invoice, $discount, $amounts, $by, $discountNote);
+                }
 
                 return $invoice;
             });
@@ -309,6 +342,82 @@ class SubscriptionService
         }
 
         return $payment->duration_days;
+    }
+
+    /**
+     * The discount to apply to an invoice for $plan (the plan read under a
+     * shared lock), read with a shared lock after the plan: it can't be
+     * disabled, re-dated, changed or deleted until this invoice commits,
+     * and DiscountService (FOR UPDATE on the same row) sees the snapshot
+     * once it gets the row. On SQLite the transaction already holds the
+     * database write lock (lockMember).
+     */
+    private function discountFor(?int $discountId, Plan $plan): ?Discount
+    {
+        if ($discountId === null) {
+            return null;
+        }
+
+        $discount = Discount::whereKey($discountId)->sharedLock()->first();
+        if ($discount === null) {
+            throw new BusinessRuleException('الخصم المحدد غير موجود.');
+        }
+
+        if (! $discount->is_active) {
+            throw new BusinessRuleException('هذا الخصم معطّل.');
+        }
+
+        // Validity dates are local business dates, both inclusive.
+        if ($discount->availability(BusinessDay::todayString()) !== 'available') {
+            throw new BusinessRuleException('هذا الخصم غير ساري اليوم.');
+        }
+
+        if ($discount->plan_id !== null && (int) $discount->plan_id !== (int) $plan->id) {
+            throw new BusinessRuleException('هذا الخصم لا ينطبق على هذه الباقة.');
+        }
+
+        return $discount;
+    }
+
+    /**
+     * @return array{list: int, discount: int, net: int} cents
+     */
+    private function discountAmounts(Discount $discount, Plan $plan): array
+    {
+        return DiscountCalculator::calculate(
+            Money::parseCents((string) $plan->price),
+            $discount->type,
+            $discount->percent_bp,
+            $discount->fixed_amount === null ? null : (string) $discount->fixed_amount,
+        );
+    }
+
+    /**
+     * The invoice's permanent snapshot of the discount as it is now (the
+     * locked row), in the invoice's transaction. Its net_amount is the
+     * invoice amount (the trigger check_payment_discounts_net checks it).
+     *
+     * @param  array{list: int, discount: int, net: int}  $amounts
+     */
+    private function recordDiscount(Payment $payment, Discount $discount, array $amounts, User $by, ?string $note): PaymentDiscount
+    {
+        $snapshot = new PaymentDiscount;
+        $snapshot->payment_id = $payment->id;
+        $snapshot->discount_id = $discount->id;
+        $snapshot->applied_by = $by->id;
+        $snapshot->name = $discount->name;
+        $snapshot->type = $discount->type;
+        $snapshot->percent_bp = $discount->percent_bp;
+        $snapshot->fixed_amount = $discount->fixed_amount;
+        $snapshot->list_amount = Money::format($amounts['list']);
+        $snapshot->discount_amount = Money::format($amounts['discount']);
+        $snapshot->net_amount = Money::format($amounts['net']);
+        $snapshot->note = filled($note) ? $note : null;
+        $snapshot->save();
+
+        $payment->setRelation('discount', $snapshot);
+
+        return $snapshot;
     }
 
     /**

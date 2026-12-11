@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use LogicException;
 use RuntimeException;
+use Tests\Feature\Database\Concerns\WithoutPaymentDiscounts;
 use Tests\TestCase;
 use Throwable;
 
@@ -18,7 +19,7 @@ use Throwable;
  */
 class StaffAccountsMigrationTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseMigrations, WithoutPaymentDiscounts;
 
     private const NEW_COLUMNS = ['is_active', 'must_change_password', 'deactivated_at', 'deactivated_by', 'created_by', 'paid_by'];
 

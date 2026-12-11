@@ -4,10 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\CancellationReason;
 use App\Models\Member;
+use App\Models\PaymentDiscount;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Services\CancellationService;
 use App\Services\SubscriptionService;
+use App\Support\Money;
+use App\Support\Percent;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -32,37 +35,88 @@ class SubscriptionController extends Controller
             'pay_now' => ['nullable', 'boolean'],
             'payment_method' => ['nullable', 'in:cash,card,transfer'],
             'idempotency_key' => ['nullable', 'string', 'max:64'],
+            ...$this->discountRules(),
         ]);
+        $this->authorizeDiscount($request, $validated);
 
-        $this->subscriptionService->createSubscription(
+        $subscription = $this->subscriptionService->createSubscription(
             member: Member::findOrFail($validated['member_id']),
             plan: Plan::findOrFail($validated['plan_id']),
             by: $request->user(),
             payNow: (bool) ($validated['pay_now'] ?? false),
             paymentMethod: $validated['payment_method'] ?? null,
             idempotencyKey: $validated['idempotency_key'] ?? null,
+            discountId: isset($validated['discount_id']) ? (int) $validated['discount_id'] : null,
+            discountNote: $validated['discount_note'] ?? null,
         );
+
+        $snapshot = $subscription->payments()->with('discount')->first()?->discount;
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم إنشاء الاشتراك بنجاح.');
+            ->with('success', 'تم إنشاء الاشتراك بنجاح.'.$this->discountSummary($snapshot));
     }
 
     public function renew(Request $request, Subscription $subscription): RedirectResponse
     {
         $validated = $request->validate([
             'idempotency_key' => ['nullable', 'string', 'max:64'],
+            ...$this->discountRules(),
         ]);
+        $this->authorizeDiscount($request, $validated);
 
-        $this->subscriptionService->requestRenewal(
+        $invoice = $this->subscriptionService->requestRenewal(
             subscription: $subscription,
             by: $request->user(),
             idempotencyKey: $validated['idempotency_key'] ?? null,
+            discountId: isset($validated['discount_id']) ? (int) $validated['discount_id'] : null,
+            discountNote: $validated['discount_note'] ?? null,
         );
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم إنشاء فاتورة التجديد. سيتجدد الاشتراك تلقائياً فور تسجيل السداد.');
+            ->with('success', 'تم إنشاء فاتورة التجديد. سيتجدد الاشتراك تلقائياً فور تسجيل السداد.'.$this->discountSummary($invoice->discount));
+    }
+
+    /**
+     * A discount from the catalogue (phase 11-2). The service checks that
+     * it exists, is active, valid today and fits the plan, on the locked
+     * row, so there is no exists rule here. Any amount sent by the form is
+     * ignored: the amounts are computed on the server.
+     *
+     * @return array<string, array<int, string>>
+     */
+    private function discountRules(): array
+    {
+        return [
+            'discount_id' => ['nullable', 'integer', 'min:1'],
+            'discount_note' => ['nullable', 'string', 'max:500'],
+        ];
+    }
+
+    /** Only staff with apply-discount may send a discount (403 otherwise). */
+    private function authorizeDiscount(Request $request, array $validated): void
+    {
+        if (isset($validated['discount_id'])) {
+            abort_unless($request->user()->can('apply-discount'), 403);
+        }
+    }
+
+    /** What was applied, from the snapshot: the price, the discount and the net. */
+    private function discountSummary(?PaymentDiscount $snapshot): string
+    {
+        if ($snapshot === null) {
+            return '';
+        }
+
+        $value = $snapshot->type === 'percent'
+            ? Percent::format((int) $snapshot->percent_bp).'%'
+            : Money::display(Money::parseCents((string) $snapshot->fixed_amount));
+
+        return ' طُبّق الخصم «'.$snapshot->name.'» ('.$value.'): السعر '
+            .Money::display(Money::parseCents((string) $snapshot->list_amount))
+            .'، الخصم '.Money::display(Money::parseCents((string) $snapshot->discount_amount))
+            .'، الصافي '.Money::display(Money::parseCents((string) $snapshot->net_amount)).'.';
     }
 
     public function freeze(Subscription $subscription): RedirectResponse

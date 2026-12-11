@@ -202,6 +202,23 @@
                         @endforeach
                     </select>
                 </div>
+                @can('apply-discount')
+                @if($discountOptions->isNotEmpty())
+                <div>
+                    <select name="discount_id">
+                        <option value="">بدون خصم</option>
+                        @foreach($discountOptions as $discount)
+                            <option value="{{ $discount->id }}" @selected(old('discount_id') == $discount->id)>
+                                {{ $discount->name }} - {{ $discount->valueLabel() }} ({{ $discount->plan_name ?? 'كل الباقات' }})
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <input type="text" name="discount_note" value="{{ old('discount_note') }}" placeholder="ملاحظة الخصم (اختيارية)" maxlength="500">
+                </div>
+                @endif
+                @endcan
                 <div>
                     <label>
                         <input type="checkbox" name="pay_now" value="1" @checked(old('pay_now'))>
@@ -434,6 +451,19 @@
                         <form class="inline-form" method="POST" action="{{ route('subscriptions.renew', $sub) }}">
                             @csrf
                             <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+                            @can('apply-discount')
+                            @php
+                                $renewDiscounts = $discountOptions->filter(fn ($d) => $d->plan_id === null || (int) $d->plan_id === (int) $sub->plan_id);
+                            @endphp
+                            @if($renewDiscounts->isNotEmpty())
+                            <select name="discount_id" aria-label="خصم التجديد">
+                                <option value="">بدون خصم</option>
+                                @foreach($renewDiscounts as $discount)
+                                    <option value="{{ $discount->id }}">{{ $discount->name }} - {{ $discount->valueLabel() }}</option>
+                                @endforeach
+                            </select>
+                            @endif
+                            @endcan
                             <button type="submit">طلب تجديد</button>
                         </form>
                         @endif

@@ -12,10 +12,10 @@ use App\Support\Percent;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The discount catalogue (admins, phase 11-1). Discounts are defined
- * here and not applied to any invoice yet: phase 11-2 applies them when
- * an invoice is issued and keeps a permanent snapshot on the invoice, so
- * nothing done here ever changes an invoice already issued.
+ * The discount catalogue (admins, phase 11-1). Staff apply a discount
+ * when an invoice is issued (SubscriptionService, phase 11-2), which keeps
+ * a permanent snapshot on the invoice, so nothing done here ever changes
+ * an invoice already issued.
  *
  * Every change runs in a transaction on the locked discount row, like
  * PlanService. A plan that a discount points at is read with a shared
@@ -24,9 +24,11 @@ use Illuminate\Support\Facades\DB;
  * refuses. The actors are the signed-in admin ($by), never request input.
  *
  * Once a discount has been used on an invoice (Discount::isUsed, answered
- * from phase 11-2's snapshots), its type, value and plan can't change and
- * it can't be deleted: it can only be renamed, re-dated, noted and
- * disabled.
+ * from the snapshots), its type, value and plan can't change and it can't
+ * be deleted: it can only be renamed, re-dated, noted and disabled. An
+ * invoice being issued holds a shared lock on the discount row until it
+ * commits, and every method here locks that row FOR UPDATE first, so
+ * isUsed() (a locking read) sees every committed snapshot.
  */
 class DiscountService
 {
@@ -101,8 +103,8 @@ class DiscountService
 
     /**
      * Delete a discount that no invoice has used. A used one is refused
-     * (disable it instead); the Discount deleting guard and, from phase
-     * 11-2, a RESTRICT foreign key stop any other path.
+     * (disable it instead); the Discount deleting guard and the RESTRICT
+     * foreign key from payment_discounts stop any other path.
      */
     public function deleteDiscount(Discount $discount): void
     {
@@ -120,7 +122,7 @@ class DiscountService
     /**
      * Whether the locked discount was used on an invoice. Every rule that
      * protects a used discount goes through here (Discount::isUsed,
-     * answered from phase 11-2's per-invoice snapshots).
+     * answered from the per-invoice snapshots).
      */
     protected function isUsed(Discount $discount): bool
     {
@@ -164,7 +166,7 @@ class DiscountService
      * The plan must exist (read with a shared lock, so it can't be deleted
      * until this commits), and a fixed discount on one plan must be below
      * that plan's current price. A fixed discount on every plan is checked
-     * against the price when it is applied (phase 11-2).
+     * against the price when it is applied (DiscountCalculator).
      *
      * @param  array{type: string, fixed_amount: string|null, plan_id: int|null}  $attributes
      */

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Discount;
 use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Plan;
@@ -9,6 +10,7 @@ use App\Models\Refund;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Services\SubscriptionAlertService;
+use App\Support\BusinessDay;
 use App\Support\Money;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
@@ -58,9 +60,31 @@ class DashboardController extends Controller
             ? User::query()->where('is_active', true)->orderBy('name')->get(['id', 'name'])
             : collect();
 
+        $discountOptions = Gate::allows('apply-discount') ? $this->availableDiscounts() : collect();
+
         [$stats, $endingSoon] = $this->statistics(memberCount: $members->total());
 
-        return view('dashboard', compact('stats', 'endingSoon', 'members', 'memberOptions', 'plans', 'visiblePlans', 'subscriptions', 'payments', 'refundSources'));
+        return view('dashboard', compact('stats', 'endingSoon', 'members', 'memberOptions', 'plans', 'visiblePlans', 'subscriptions', 'payments', 'refundSources', 'discountOptions'));
+    }
+
+    /**
+     * The discounts offered in the create and renew forms (phase 11-2):
+     * active and valid on today's local business date, with the plan name
+     * in the same query. The service checks all of this again on the
+     * locked row when the form is sent.
+     */
+    private function availableDiscounts()
+    {
+        $today = BusinessDay::todayString();
+
+        return Discount::query()
+            ->leftJoin('plans', 'plans.id', '=', 'discounts.plan_id')
+            ->where('discounts.is_active', true)
+            ->where(fn ($q) => $q->whereNull('discounts.valid_from')->orWhereDate('discounts.valid_from', '<=', $today))
+            ->where(fn ($q) => $q->whereNull('discounts.valid_until')->orWhereDate('discounts.valid_until', '>=', $today))
+            ->orderBy('discounts.name')
+            ->orderBy('discounts.id')
+            ->get(['discounts.id', 'discounts.name', 'discounts.type', 'discounts.percent_bp', 'discounts.fixed_amount', 'discounts.plan_id', 'plans.name as plan_name']);
     }
 
     /**
