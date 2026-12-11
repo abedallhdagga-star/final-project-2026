@@ -58,6 +58,14 @@ class Payment extends Model
                 throw new LogicException('Invoice duration is fixed when the invoice is created and cannot be changed.');
             }
 
+            // The amount is fixed when the invoice is created: paying,
+            // cancelling and refunding never change it (refunds are their
+            // own rows). The trigger prevent_update_payments_amount
+            // (migration 000015) refuses it in the database too.
+            if ($payment->isDirty('amount')) {
+                throw new LogicException('Invoice amount is fixed when the invoice is created and cannot be changed.');
+            }
+
             // Who issued and who collected an invoice is permanent once recorded.
             foreach (['created_by', 'paid_by'] as $actor) {
                 if ($payment->isDirty($actor) && $payment->getOriginal($actor) !== null) {
