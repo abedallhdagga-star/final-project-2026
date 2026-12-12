@@ -233,7 +233,7 @@ class AdminPagesTranslationsTest extends TestCase
         $admin = $this->staff('admin', $locale, 'Admin One');
         $cashier = $this->staff('cashier', $locale, 'Cash Ier');
         $member = Member::factory()->create(['name' => 'John Smith']);
-        Payment::factory()->create(['member_id' => $member->id, 'status' => 'paid', 'payment_method' => 'cash', 'amount' => '50.00', 'paid_at' => '2026-12-10 08:00:00', 'paid_by' => $cashier->id]);
+        $payment = Payment::factory()->create(['member_id' => $member->id, 'status' => 'paid', 'payment_method' => 'cash', 'amount' => '50.00', 'paid_at' => '2026-12-10 08:00:00', 'paid_by' => $cashier->id]);
         $ar = $locale === 'ar';
 
         // The cashier's own page: blind count, then closing.
@@ -260,8 +260,8 @@ class AdminPagesTranslationsTest extends TestCase
 
         $show = $this->visible($this->get(route('cash-closings.show', $closing))->assertOk()->getContent());
         $this->assertPhrases($show, $ar
-            ? ['إغلاق الصندوق ليوم 2026-12-10', 'الحالة: بانتظار الاعتماد', 'العمليات (1 دفعة، 0 استرداد)', 'دفعة #1', 'اعتماد الإغلاق', 'إضافة قيد تصحيح']
-            : ['Cash closing for 2026-12-10', 'Status: Awaiting approval', 'Operations (payments: 1, refunds: 0)', 'Payment #1', 'Approve the closing', 'Add an adjustment']);
+            ? ['إغلاق الصندوق ليوم 2026-12-10', 'الحالة: بانتظار الاعتماد', 'العمليات (1 دفعة، 0 استرداد)', 'دفعة #'.$payment->id, 'اعتماد الإغلاق', 'إضافة قيد تصحيح']
+            : ['Cash closing for 2026-12-10', 'Status: Awaiting approval', 'Operations (payments: 1, refunds: 0)', 'Payment #'.$payment->id, 'Approve the closing', 'Add an adjustment']);
         $index = $this->visible($this->get(route('cash-closings.index'))->assertOk()->getContent());
         $this->assertPhrases($index, $ar
             ? ['إغلاقات الصندوق', 'صناديق الموظفين', 'إغلاق صندوق Admin One', 'بانتظار الاعتماد', 'كاشير']
