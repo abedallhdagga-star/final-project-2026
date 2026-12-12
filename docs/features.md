@@ -111,7 +111,8 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 **Creating accounts.**
 - Admins create accounts on the staff page (see [Staff accounts](#10-staff-accounts-and-passwords)).
 - `php artisan staff:create <email> --role=admin|cashier [--name=...]` asks for the password twice (min 10 characters) and stores it hashed. The person running it chooses their own password, so no change is forced at first sign-in.
-- `php artisan db:seed` runs `StaffSeeder`, which creates one admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` in `.env` if they are set (read through `config('auth.initial_admin')`). No default password is ever created.
+- **First admin in production:** `php artisan staff:create <email> --role=admin` is the recommended way (the password is typed, never stored in `.env`).
+- `php artisan db:seed` runs `StaffSeeder`, which creates one admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` in `.env` if they are set (read through `config('auth.initial_admin')`). No default password is ever created. An invalid email or a password shorter than `StaffService::MIN_PASSWORD_LENGTH` (10) is refused with the reason and no account is created; an existing account with that email is left as it is. The admin it creates must change the password at first sign-in (`must_change_password`), because it was kept in a plain file: remove `ADMIN_PASSWORD` from `.env` once the account exists.
 
 **Login rules.** Email and password, optional "remember me". Wrong email and wrong password give the same Arabic message. A deactivated account is refused; only someone who typed its correct password sees "تم تعطيل هذا الحساب. تواصل مع المدير." After 5 failed attempts for the same email and IP, login is locked for 60 seconds. The session ID is regenerated on login, and the session is invalidated on logout. Every signed-in route runs `auth`, `auth.session` (Laravel's `AuthenticateSession`: the session ends when the account's password changes), `active` (signs out a deactivated account on its next request) and `password.changed` (see section 10).
 
@@ -411,14 +412,16 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 ## 8. Demo data (seeder)
 
-**Description.** Creates the first admin if `ADMIN_EMAIL` / `ADMIN_PASSWORD` are set (`StaffSeeder`), then seeds three plans and sample members: one with an active, paid monthly subscription, one with an expired subscription and an unpaid invoice (a debtor), and one with no subscription.
+**Description.** Creates the first admin if `ADMIN_EMAIL` / `ADMIN_PASSWORD` are set (`StaffSeeder`), then, **in the `local` and `testing` environments only**, seeds three plans and sample members: one with an active, paid monthly subscription, one with an expired subscription and an unpaid invoice (a debtor), and one with no subscription.
 
 **Command.** `php artisan migrate --seed` (or `php artisan db:seed`)
 
+**Environments.** Demo members, subscriptions and invoices are permanent financial records (they can never be deleted), and the demo plans are matched by duration, so they would overwrite real plans. In any other environment (`production`, `staging`, ...) `DatabaseSeeder` creates only the admin and prints "Demo data (WorkspaceSeeder) skipped", and `WorkspaceSeeder` run directly (`db:seed --class=WorkspaceSeeder`, also with `--force` or through `migrate --seed --seeder=...`) fails with an error before writing anything. `db:seed` is not a way to add demo data in production.
+
 **Files.**
-- `database/seeders/DatabaseSeeder.php` (calls `StaffSeeder`, then `WorkspaceSeeder`)
+- `database/seeders/DatabaseSeeder.php` (calls `StaffSeeder`, then `WorkspaceSeeder` in `local`/`testing` only)
 - `database/seeders/StaffSeeder.php`
-- `database/seeders/WorkspaceSeeder.php` (uses `updateOrCreate`, so it can be re-run)
+- `database/seeders/WorkspaceSeeder.php` (uses `updateOrCreate`, so it can be re-run; `ENVIRONMENTS` / `allowedIn()`)
 
 ## 9. Financial reports
 
@@ -693,6 +696,7 @@ These are gaps found in the code, listed so nobody assumes they exist:
 | `tests/Feature/Services/SubscriptionServiceTest.php` | All service rules: create (pending/paid, method required, blocked by dues), renewal (invoice only, blocked by dues, blocked for frozen/cancelled, re-checks a stale model), payment (activate pending, extend active, restart expired, no double payment), freeze/unfreeze (allowance, compensation cap, status checks), idempotency keys (duplicate refused, rollback keeps key usable, unique index) |
 | `tests/Feature/Auth/LoginTest.php` | Login, same message for wrong email/password, lockout after 5 failures, logout, redirects |
 | `tests/Feature/Auth/StaffAccountsTest.php` | `staff:create` command (hashing, validation), `role` not mass-assignable, `StaffSeeder` |
+| `tests/Feature/Database/SeedersEnvironmentTest.php` | Demo data only in `local`/`testing`: `db:seed --force` and `migrate --seed` in production create only the admin, `WorkspaceSeeder` run directly in production fails and writes nothing, existing plans unchanged, staging and other environments skipped, local unchanged; `StaffSeeder` refuses an invalid email or a short password, accepts the minimum length, forces a password change, still creates nothing without `ADMIN_*` |
 | `tests/Feature/Http/AccessControlTest.php` | Guests blocked from every route, cashier vs admin permissions on every write route (no data change when refused), hidden buttons, CSRF (419), rate limit (429) |
 | `tests/Feature/Http/FinancialOperationsTest.php` | Create/renew/pay through the forms, double-submit protection, invalid method, business errors shown and not logged, Arabic 404 |
 | `tests/Feature/Http/ErrorDisclosureTest.php` | Unexpected errors on all 5 service-backed write routes, with `APP_DEBUG` on and off: only the safe Arabic message is shown, nothing leaks into the page or session, and the error is logged with operation, class, user and record ids but no password or token. A database error on GET shows the 500 page. Validation, business-rule, 403 and 404 responses still work and aren't logged. No controller contains `getMessage(`, `catch (Throwable` or `getTrace`. |
