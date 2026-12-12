@@ -35,7 +35,7 @@ Make the smallest change that fully solves the task, and nothing else. The human
    - a behaviour change gets or updates a test;
    - a new write route gets a Gate ability and an `@can` in the view.
 6. **After editing.** Run `git status` and `git diff`. For every changed file, be able to say why the task needs it. Revert anything you cannot justify.
-7. **Formatting.** If PHP files changed, run `vendor/bin/pint --dirty` (only changed files), never a full `vendor/bin/pint` on the whole project.
+7. **Formatting.** If PHP files changed, run `vendor/bin/pint --dirty`, never a full `vendor/bin/pint` on the whole project. `--dirty` formats every uncommitted file, so if step 1 found changes that are not yours, run `vendor/bin/pint <your paths>` instead.
 8. **Staging.** `git add <path> <path> ...` with explicit paths only, then `git diff --cached --stat` to confirm.
 
 ## Sensitive files (need an explicit reason from the task)

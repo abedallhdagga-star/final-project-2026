@@ -9,10 +9,10 @@ How to test changes in this project. The human-readable policy is `docs/developm
 
 ## Ground rules
 
-- **Never claim a test passed unless you ran it and saw the result.** Report the exact command and the summary line (for example `Tests: 812 passed (3120 assertions)`).
+- **Never claim a test passed unless you ran it and saw the result.** Report the exact command and the summary line (format only: `Tests: N passed (M assertions)`).
 - If a command cannot run (missing `vendor/`, PHP extension, database), say so and why. Do not guess the result.
 - Do not skip, delete, weaken or mark tests incomplete to get a green run.
-- Do not change application code (`app/`, `routes/`, `resources/`, `database/`, `config/`, `lang/`) to make a test pass without the owner's approval. If a test reveals a bug, report it.
+- Do not change application code (`app/`, `bootstrap/`, `routes/`, `resources/`, `database/`, `config/`, `lang/`) to make a test pass without the owner's approval. If a test reveals a bug, report it.
 
 ## Stack
 
@@ -54,9 +54,11 @@ php artisan test                                    # full suite before finishin
 vendor/bin/pint --dirty                             # only if PHP files changed
 ```
 
+`pint --dirty` formats every uncommitted PHP file. If `git status` shows changes that are not yours, run `vendor/bin/pint <your paths>` instead.
+
 - Use `composer test` when config may be cached (it runs `config:clear` first).
 - While fixing failures, re-run only the failing tests; run the full suite once at the end.
-- The concurrency group needs a throwaway PostgreSQL/MySQL database: run it only when asked and never against a real database.
+- The concurrency group (`CONCURRENCY_TESTS=1 ... php artisan test --group=concurrency`, see `CLAUDE.md` > Commands) needs a throwaway database shared between processes (a SQLite file, PostgreSQL or MySQL, never `:memory:`) because it rebuilds it. Without `CONCURRENCY_TESTS=1` those tests are skipped. Run it only when asked and never against a real database.
 
 ## 4. Analyse failures
 

@@ -83,7 +83,7 @@ If a check cannot run, state why. Never claim tests or builds passed unless they
 Project agents and skills enforce three goals: code review, code testing and minimal changes. How and when to use them: `docs/development/agents-and-skills-guide.md`.
 - Agents (`.claude/agents/`): `code-reviewer` (read only, findings with severity and `file:line`), `test-engineer` (writes tests under `tests/` only, never app code without approval), `change-scope-guardian` (read only, flags out-of-scope changes).
 - Skills (`.claude/skills/`): `project-code-review`, `code-testing`, `minimal-changes`.
-- Policies (rules and reasons): `docs/development/code-review-policy.md`, `testing-policy.md`, `minimal-changes-policy.md`.
+- Policies (rules and reasons): `docs/development/code-review-policy.md`, `docs/development/testing-policy.md`, `docs/development/minimal-changes-policy.md`.
 
 Shared mandatory rules, in short (full list in `minimal-changes-policy.md`): smallest sufficient change; no style-only edits or whole-file rewrites; no new dependencies, migrations, or changes to money, permissions or business rules outside the task without approval; never delete features or tests without approval; leave unrelated user files, studies and reports alone; never `git add .`, stage files by name; check `git status` and `git diff` before and after; separate required changes from optional ones; never merge PRs or run destructive commands; when unsure, explain and wait for approval. Do not install `laravel/boost` from `AGENTS.md` unless the owner asks.
 
