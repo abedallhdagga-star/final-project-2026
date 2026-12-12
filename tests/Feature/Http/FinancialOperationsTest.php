@@ -114,6 +114,53 @@ class FinancialOperationsTest extends TestCase
         $this->assertSame($endsAt, $subscription->fresh()->ends_at->toDateString());
     }
 
+    public function test_paying_an_invoice_of_a_frozen_subscription_is_refused_through_the_form(): void
+    {
+        Exceptions::fake();
+        $subscription = Subscription::factory()->frozen()->create(['ends_at' => '2026-12-20']);
+        $payment = Payment::factory()->for($subscription->member)->for($subscription)->create(['status' => 'unpaid']);
+        $paymentBefore = $payment->fresh()->getAttributes();
+        $subscriptionBefore = $subscription->fresh()->getAttributes();
+
+        $this->actingAs($this->cashier)->from('/')
+            ->post(route('payments.pay', $payment), ['payment_method' => 'cash'])
+            ->assertRedirect('/')
+            ->assertSessionHasErrors(['error' => 'لا يمكن تسديد هذه الفاتورة لأن الاشتراك مجمّد. يجب فك تجميد الاشتراك أولاً ثم تسجيل الدفع.']);
+
+        $this->assertSame($paymentBefore, $payment->fresh()->getAttributes());
+        $this->assertSame($subscriptionBefore, $subscription->fresh()->getAttributes());
+        Exceptions::assertNotReported(BusinessRuleException::class);
+    }
+
+    public function test_the_frozen_subscription_refusal_is_in_english_for_an_english_account(): void
+    {
+        $this->cashier->forceFill(['locale' => 'en'])->save();
+        $subscription = Subscription::factory()->frozen()->create();
+        $payment = Payment::factory()->for($subscription->member)->for($subscription)->create(['status' => 'unpaid']);
+
+        $this->actingAs($this->cashier)->from('/')
+            ->post(route('payments.pay', $payment), ['payment_method' => 'cash'])
+            ->assertSessionHasErrors(['error' => "This invoice can't be paid while its subscription is frozen. Unfreeze the subscription first, then record the payment."]);
+
+        $this->assertSame('unpaid', $payment->fresh()->status);
+    }
+
+    public function test_the_dashboard_shows_a_note_instead_of_the_pay_form_for_a_frozen_subscription(): void
+    {
+        $frozen = Subscription::factory()->frozen()->create();
+        $frozenInvoice = Payment::factory()->for($frozen->member)->for($frozen)->create(['status' => 'unpaid']);
+        $active = Subscription::factory()->create();
+        $activeInvoice = Payment::factory()->for($active->member)->for($active)->create(['status' => 'unpaid']);
+
+        $this->actingAs($this->cashier)->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('الاشتراك مجمّد: لا يمكن تسديد هذه الفاتورة قبل فك التجميد.')
+            ->assertDontSee(route('payments.pay', $frozenInvoice), false)
+            ->assertSee(route('payments.pay', $activeInvoice), false)
+            // The unpaid invoice can still be cancelled.
+            ->assertSee(route('payments.cancel', $frozenInvoice), false);
+    }
+
     public function test_invalid_payment_method_is_rejected(): void
     {
         $payment = Payment::factory()->create(['status' => 'unpaid']);

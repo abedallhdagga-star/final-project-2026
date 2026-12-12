@@ -495,6 +495,10 @@
                     </td>
                     <td>
                         @if($payment->status === 'unpaid')
+                            {{-- A frozen subscription's invoice can't be paid (SubscriptionService::recordPayment refuses it). --}}
+                            @if($payment->subscription?->status === 'frozen')
+                                <div class="audit-note">{{ __('payments.table.frozen_note') }}</div>
+                            @else
                             @can('record-payment')
                             <form class="inline-form" method="POST" action="{{ route('payments.pay', $payment) }}">
                                 @csrf
@@ -508,6 +512,7 @@
                             @else
                                 {{ __('payments.table.unpaid') }}
                             @endcan
+                            @endif
 
                             @can('cancel-invoice')
                             <details class="row-edit">
