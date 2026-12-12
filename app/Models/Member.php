@@ -55,7 +55,7 @@ class Member extends Model
 
     public function statusLabel(): string
     {
-        return $this->isActive() ? 'نشط' : 'معطّل';
+        return __($this->isActive() ? 'members.status.active' : 'members.status.inactive');
     }
 
     /** The membership number shown to staff: the id, e.g. #000123. */

@@ -19,7 +19,7 @@ class PlanController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تمت إضافة الباقة بنجاح.');
+            ->with('success', __('plans.flash.created'));
     }
 
     public function update(Request $request, Plan $plan): RedirectResponse
@@ -28,7 +28,7 @@ class PlanController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم تحديث الباقة. الاشتراكات والمدفوعات السابقة لم تتغير.');
+            ->with('success', __('plans.flash.updated'));
     }
 
     public function updateStatus(Request $request, Plan $plan): RedirectResponse
@@ -43,8 +43,8 @@ class PlanController extends Controller
         return redirect()
             ->route('dashboard')
             ->with('success', $active
-                ? 'تم تفعيل الباقة.'
-                : 'تم تعطيل الباقة. لن تظهر في الاشتراكات الجديدة، والاشتراكات الحالية لم تتغير.');
+                ? __('plans.flash.activated')
+                : __('plans.flash.deactivated'));
     }
 
     public function destroy(Plan $plan): RedirectResponse
@@ -53,7 +53,7 @@ class PlanController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم حذف الباقة.');
+            ->with('success', __('plans.flash.deleted'));
     }
 
     /**
@@ -69,24 +69,24 @@ class PlanController extends Controller
             'duration_days' => ['required', 'integer', 'min:1', 'max:3650'],
             'max_freeze_days' => ['required', 'integer', 'min:0', 'max:365', 'lte:duration_days'],
         ], [
-            'name.required' => 'اسم الباقة مطلوب.',
-            'name.max' => 'اسم الباقة يجب ألا يزيد عن 255 حرفاً.',
-            'description.max' => 'الوصف يجب ألا يزيد عن 1000 حرف.',
-            'price.required' => 'السعر مطلوب.',
-            'price.numeric' => 'السعر يجب أن يكون رقماً.',
-            'price.decimal' => 'السعر يجب أن يحتوي على منزلتين عشريتين على الأكثر.',
-            'price.gt' => 'السعر يجب أن يكون أكبر من صفر.',
-            'price.max' => 'السعر يجب ألا يزيد عن 99,999,999.99.',
-            'duration_days.required' => 'مدة الباقة مطلوبة.',
-            'duration_days.integer' => 'مدة الباقة يجب أن تكون عدداً صحيحاً من الأيام.',
-            'duration_days.min' => 'مدة الباقة يجب أن تكون يوماً واحداً على الأقل.',
-            'duration_days.max' => 'مدة الباقة يجب ألا تزيد عن 3650 يوماً.',
-            'max_freeze_days.required' => 'عدد أيام التجميد المسموحة مطلوب.',
-            'max_freeze_days.integer' => 'أيام التجميد يجب أن تكون عدداً صحيحاً.',
-            'max_freeze_days.min' => 'أيام التجميد لا يمكن أن تكون سالبة.',
-            'max_freeze_days.max' => 'أيام التجميد يجب ألا تزيد عن 365 يوماً.',
-            'max_freeze_days.lte' => 'أيام التجميد يجب ألا تزيد عن مدة الباقة.',
-            'string' => 'القيمة المدخلة في هذا الحقل غير صالحة.',
+            'name.required' => __('plans.validation.name_required'),
+            'name.max' => __('plans.validation.name_max'),
+            'description.max' => __('plans.validation.description_max'),
+            'price.required' => __('plans.validation.price_required'),
+            'price.numeric' => __('plans.validation.price_numeric'),
+            'price.decimal' => __('plans.validation.price_decimal'),
+            'price.gt' => __('plans.validation.price_gt'),
+            'price.max' => __('plans.validation.price_max'),
+            'duration_days.required' => __('plans.validation.duration_required'),
+            'duration_days.integer' => __('plans.validation.duration_integer'),
+            'duration_days.min' => __('plans.validation.duration_min'),
+            'duration_days.max' => __('plans.validation.duration_max'),
+            'max_freeze_days.required' => __('plans.validation.freeze_required'),
+            'max_freeze_days.integer' => __('plans.validation.freeze_integer'),
+            'max_freeze_days.min' => __('plans.validation.freeze_min'),
+            'max_freeze_days.max' => __('plans.validation.freeze_max'),
+            'max_freeze_days.lte' => __('plans.validation.freeze_lte'),
+            'string' => __('plans.validation.string'),
         ]);
     }
 }

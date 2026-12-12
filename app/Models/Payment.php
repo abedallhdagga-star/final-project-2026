@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Lang;
 use LogicException;
 
 class Payment extends Model
@@ -17,15 +18,32 @@ class Payment extends Model
     use HasFactory, PreventsDeletion;
 
     /**
-     * Arabic labels for the status values. "refunded" is a legacy value
-     * (refunds live in the refunds table) and is shown as such.
+     * The label of a status value in the current language. "refunded" is
+     * a legacy value (refunds live in the refunds table) and is shown as
+     * such; an unknown value is shown as it is.
      */
-    public const STATUS_LABELS = [
-        'unpaid' => 'غير مدفوعة',
-        'paid' => 'مدفوعة',
-        'refunded' => 'مستردة (حالة قديمة)',
-        'cancelled' => 'ملغاة',
-    ];
+    public static function statusLabel(string $status): string
+    {
+        $key = 'payments.status.'.$status;
+
+        return Lang::has($key) ? __($key) : $status;
+    }
+
+    /**
+     * The label of a payment or refund method (cash, card, transfer) in
+     * the current language; NULL or '' is "no payment method", and an
+     * unknown value is shown as it is.
+     */
+    public static function methodLabel(?string $method): string
+    {
+        if ($method === null || $method === '') {
+            return __('payments.methods.none');
+        }
+
+        $key = 'payments.methods.'.$method;
+
+        return Lang::has($key) ? __($key) : $method;
+    }
 
     protected $fillable = [
         'member_id',

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>إدارة الاشتراكات </title>
+    <title>{{ __('dashboard.title') }} </title>
     <meta name="color-scheme" content="light">
     <style>
         @include('partials.styles')
@@ -13,7 +13,7 @@
 <body>
 
     <div class="topbar">
-        <h2>ادارة اشتراكات</h2>
+        <h2>{{ __('dashboard.heading') }}</h2>
         <div class="user-box">
             <span><bdi>{{ auth()->user()->name }}</bdi></span>
             <span class="badge">{{ __('common.roles.'.auth()->user()->role) }}</span>
@@ -59,38 +59,38 @@
         </div>
     @endif
 
-    <div class="stats" aria-label="ملخص">
+    <div class="stats" aria-label="{{ __('dashboard.summary') }}">
         <div class="stat">
-            <div class="label">عدد المشتركين</div>
+            <div class="label">{{ __('dashboard.stats.members') }}</div>
             <div class="value">{{ $stats['members'] }}</div>
         </div>
         <div class="stat">
-            <div class="label">الاشتراكات النشطة</div>
+            <div class="label">{{ __('dashboard.stats.active') }}</div>
             <div class="value">{{ $stats['subscriptions_by_status']['active'] ?? 0 }}</div>
-            <div class="hint">من أصل {{ $stats['subscriptions'] }} اشتراك (مجمدة: {{ $stats['subscriptions_by_status']['frozen'] ?? 0 }}، بانتظار الدفع: {{ $stats['subscriptions_by_status']['pending'] ?? 0 }})</div>
+            <div class="hint">{{ __('dashboard.stats.active_hint', ['total' => $stats['subscriptions'], 'frozen' => $stats['subscriptions_by_status']['frozen'] ?? 0, 'pending' => $stats['subscriptions_by_status']['pending'] ?? 0]) }}</div>
         </div>
         @can('view-subscription-alerts')
         <div class="stat">
-            <div class="label">اشتراكات تنتهي خلال {{ $endingSoon['days'] }} أيام</div>
+            <div class="label">{{ __('dashboard.stats.ending_soon', ['days' => $endingSoon['days']]) }}</div>
             <div class="value {{ $endingSoon['count'] > 0 ? 'text-danger' : '' }}">{{ $endingSoon['count'] }}</div>
-            <div class="hint"><a href="{{ route('subscription-alerts.index') }}">تنبيهات الاشتراكات</a></div>
+            <div class="hint"><a href="{{ route('subscription-alerts.index') }}">{{ __('dashboard.stats.alerts') }}</a></div>
         </div>
         @endcan
         <div class="stat">
-            <div class="label">المستحقات غير المدفوعة</div>
+            <div class="label">{{ __('dashboard.stats.unpaid') }}</div>
             <div class="value text-danger">{{ number_format($stats['unpaid_amount'], 2) }}</div>
-            <div class="hint">{{ $stats['unpaid_count'] }} فاتورة</div>
+            <div class="hint">{{ __('dashboard.stats.unpaid_hint', ['count' => $stats['unpaid_count']]) }}</div>
         </div>
         <div class="stat">
-            <div class="label">إجمالي الدفعات المسددة قبل الاستردادات</div>
+            <div class="label">{{ __('dashboard.stats.paid') }}</div>
             <div class="value text-success">{{ number_format($stats['paid_amount'], 2) }}</div>
-            <div class="hint">{{ $stats['paid_count'] }} دفعة</div>
+            <div class="hint">{{ __('dashboard.stats.paid_hint', ['count' => $stats['paid_count']]) }}</div>
         </div>
         @can('view-reports')
         <div class="stat">
-            <div class="label">صافي الإيراد</div>
+            <div class="label">{{ __('dashboard.stats.net') }}</div>
             <div class="value {{ $stats['net_cents'] < 0 ? 'text-danger' : 'text-success' }}">{{ \App\Support\Money::display($stats['net_cents']) }}</div>
-            <div class="hint">المسدد ناقص الاستردادات ({{ \App\Support\Money::display($stats['refunded_cents']) }}) · <a href="{{ route('reports.index') }}">التقارير المالية</a></div>
+            <div class="hint">{{ __('dashboard.stats.net_hint', ['refunded' => \App\Support\Money::display($stats['refunded_cents'])]) }} · <a href="{{ route('reports.index') }}">{{ __('dashboard.stats.reports') }}</a></div>
         </div>
         @endcan
     </div>
@@ -98,26 +98,26 @@
     <div class="grid">
         @can('create-member')
         <div class="card">
-            <h3>إضافة مشترك جديد</h3>
+            <h3>{{ __('members.form.add_title') }}</h3>
             <form method="POST" action="{{ route('members.store') }}">
                 @csrf
-                <div><input type="text" name="name" dir="auto" value="{{ old('name') }}" placeholder="اسم المشترك" required></div>
-                <div><input type="text" name="phone" value="{{ old('phone') }}" placeholder="رقم الجوال" required></div>
-                <div><input type="email" name="email" value="{{ old('email') }}" placeholder="البريد الإلكتروني (اختياري)"></div>
-                <button type="submit">اضافة</button>
+                <div><input type="text" name="name" dir="auto" value="{{ old('name') }}" placeholder="{{ __('members.form.name') }}" required></div>
+                <div><input type="text" name="phone" value="{{ old('phone') }}" placeholder="{{ __('members.form.phone') }}" required></div>
+                <div><input type="email" name="email" value="{{ old('email') }}" placeholder="{{ __('members.form.email') }}"></div>
+                <button type="submit">{{ __('members.form.add') }}</button>
             </form>
         </div>
         @endcan
 
         @can('create-subscription')
         <div class="card">
-            <h3>إنشاء اشتراك جديد</h3>
+            <h3>{{ __('subscriptions.form.title') }}</h3>
             <form method="POST" action="{{ route('subscriptions.store') }}">
                 @csrf
                 <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                 <div>
                     <select name="member_id" required>
-                        <option value="">اختر المشترك</option>
+                        <option value="">{{ __('subscriptions.form.member') }}</option>
                         @foreach($memberOptions as $member)
                             <option value="{{ $member->id }}" @selected(old('member_id') == $member->id)>
                                 {{ $member->name }} ({{ $member->phone }})
@@ -127,10 +127,10 @@
                 </div>
                 <div>
                     <select name="plan_id" required>
-                        <option value="">اختر الباقة</option>
+                        <option value="">{{ __('subscriptions.form.plan') }}</option>
                         @foreach($plans as $plan)
                             <option value="{{ $plan->id }}" @selected(old('plan_id') == $plan->id)>
-                                {{ $plan->name }} - {{ $plan->price }} ({{ $plan->duration_days }} يوم)
+                                {{ trans_choice('subscriptions.form.plan_option', $plan->duration_days, ['name' => $plan->name, 'price' => $plan->price, 'days' => $plan->duration_days]) }}
                             </option>
                         @endforeach
                     </select>
@@ -139,65 +139,65 @@
                 @if($discountOptions->isNotEmpty())
                 <div>
                     <select name="discount_id">
-                        <option value="">بدون خصم</option>
+                        <option value="">{{ __('subscriptions.form.no_discount') }}</option>
                         @foreach($discountOptions as $discount)
                             <option value="{{ $discount->id }}" @selected(old('discount_id') == $discount->id)>
-                                {{ $discount->name }} - {{ $discount->valueLabel() }} ({{ $discount->plan_name ?? 'كل الباقات' }})
+                                {{ $discount->name }} - {{ $discount->valueLabel() }} ({{ $discount->plan_name ?? __('subscriptions.form.all_plans') }})
                             </option>
                         @endforeach
                     </select>
                 </div>
                 <div>
-                    <input type="text" name="discount_note" dir="auto" value="{{ old('discount_note') }}" placeholder="ملاحظة الخصم (اختيارية)" maxlength="500">
+                    <input type="text" name="discount_note" dir="auto" value="{{ old('discount_note') }}" placeholder="{{ __('subscriptions.form.discount_note') }}" maxlength="500">
                 </div>
                 @endif
                 @endcan
                 <div>
                     <label>
                         <input type="checkbox" name="pay_now" value="1" @checked(old('pay_now'))>
-                        دفع فوري وتفعيل الاشتراك
+                        {{ __('subscriptions.form.pay_now') }}
                     </label>
                 </div>
                 <div>
                     <select name="payment_method">
-                        <option value="cash">نقداً</option>
-                        <option value="card">بطاقة</option>
-                        <option value="transfer">تحويل بنكي</option>
+                        <option value="cash">{{ \App\Models\Payment::methodLabel('cash') }}</option>
+                        <option value="card">{{ \App\Models\Payment::methodLabel('card') }}</option>
+                        <option value="transfer">{{ \App\Models\Payment::methodLabel('transfer') }}</option>
                     </select>
                 </div>
-                <button type="submit">إنشاء الاشتراك</button>
+                <button type="submit">{{ __('subscriptions.form.submit') }}</button>
             </form>
         </div>
         @endcan
 
         @can('manage-plans')
         <div class="card">
-            <h3>إضافة باقة جديدة</h3>
+            <h3>{{ __('plans.form.add_title') }}</h3>
             <form class="plan-form" method="POST" action="{{ route('plans.store') }}">
                 @csrf
-                <div><label>اسم الباقة<input type="text" name="name" dir="auto" value="{{ old('name') }}" placeholder="اسم الباقة" required maxlength="255"></label></div>
-                <div><label>السعر<input type="number" name="price" value="{{ old('price') }}" placeholder="السعر" required min="0.01" step="0.01"></label></div>
-                <div><label>المدة بالأيام<input type="number" name="duration_days" value="{{ old('duration_days') }}" placeholder="المدة بالأيام" required min="1" max="3650"></label></div>
-                <div><label>أيام التجميد المسموحة<input type="number" name="max_freeze_days" value="{{ old('max_freeze_days', 0) }}" placeholder="أيام التجميد المسموحة" required min="0" max="365"></label></div>
-                <div><label>الوصف (اختياري)<textarea name="description" dir="auto" placeholder="الوصف (اختياري)" maxlength="1000" rows="2">{{ old('description') }}</textarea></label></div>
-                <button type="submit">إضافة الباقة</button>
+                <div><label>{{ __('plans.form.name') }}<input type="text" name="name" dir="auto" value="{{ old('name') }}" placeholder="{{ __('plans.form.name') }}" required maxlength="255"></label></div>
+                <div><label>{{ __('plans.form.price') }}<input type="number" name="price" value="{{ old('price') }}" placeholder="{{ __('plans.form.price') }}" required min="0.01" step="0.01"></label></div>
+                <div><label>{{ __('plans.form.duration_days') }}<input type="number" name="duration_days" value="{{ old('duration_days') }}" placeholder="{{ __('plans.form.duration_days') }}" required min="1" max="3650"></label></div>
+                <div><label>{{ __('plans.form.max_freeze_days') }}<input type="number" name="max_freeze_days" value="{{ old('max_freeze_days', 0) }}" placeholder="{{ __('plans.form.max_freeze_days') }}" required min="0" max="365"></label></div>
+                <div><label>{{ __('plans.form.description') }}<textarea name="description" dir="auto" placeholder="{{ __('plans.form.description') }}" maxlength="1000" rows="2">{{ old('description') }}</textarea></label></div>
+                <button type="submit">{{ __('plans.form.add') }}</button>
             </form>
         </div>
         @endcan
     </div>
 
-    <h3>الباقات</h3>
+    <h3>{{ __('plans.table.title') }}</h3>
     <table>
         <thead>
             <tr>
-                <th>الباقة</th>
-                <th>الوصف</th>
-                <th>السعر</th>
-                <th>المدة</th>
-                <th>أيام التجميد</th>
-                <th>الحالة</th>
+                <th>{{ __('plans.table.plan') }}</th>
+                <th>{{ __('plans.table.description') }}</th>
+                <th>{{ __('plans.table.price') }}</th>
+                <th>{{ __('plans.table.duration') }}</th>
+                <th>{{ __('plans.table.freeze_days') }}</th>
+                <th>{{ __('plans.table.status') }}</th>
                 @can('manage-plans')
-                <th>الإجراءات</th>
+                <th>{{ __('common.actions.actions') }}</th>
                 @endcan
             </tr>
         </thead>
@@ -207,7 +207,7 @@
                     <td><bdi>{{ $plan->name }}</bdi></td>
                     <td><bdi>{{ $plan->description }}</bdi></td>
                     <td>{{ number_format((float) $plan->price, 2) }}</td>
-                    <td>{{ $plan->duration_days }} يوم</td>
+                    <td>{{ trans_choice('plans.table.days', $plan->duration_days, ['days' => $plan->duration_days]) }}</td>
                     <td>{{ $plan->max_freeze_days }}</td>
                     <td>
                         <span class="{{ $plan->is_active ? 'text-success' : 'text-danger' }}">{{ $plan->statusLabel() }}</span>
@@ -215,62 +215,62 @@
                     @can('manage-plans')
                     <td>
                         <details class="row-edit">
-                            <summary>تعديل</summary>
+                            <summary>{{ __('common.actions.edit') }}</summary>
                             <form class="plan-form" method="POST" action="{{ route('plans.update', $plan) }}">
                                 @csrf
                                 @method('PUT')
-                                <div><label>اسم الباقة<input type="text" name="name" dir="auto" value="{{ $plan->name }}" placeholder="اسم الباقة" required maxlength="255"></div>
-                                <div><label>السعر<input type="number" name="price" value="{{ $plan->price }}" placeholder="السعر" required min="0.01" step="0.01"></div>
-                                <div><label>المدة بالأيام<input type="number" name="duration_days" value="{{ $plan->duration_days }}" placeholder="المدة بالأيام" required min="1" max="3650"></div>
-                                <div><label>أيام التجميد المسموحة<input type="number" name="max_freeze_days" value="{{ $plan->max_freeze_days }}" placeholder="أيام التجميد المسموحة" required min="0" max="365"></div>
-                                <div><label>الوصف (اختياري)<textarea name="description" dir="auto" placeholder="الوصف (اختياري)" maxlength="1000" rows="2">{{ $plan->description }}</textarea></label></div>
-                                <button type="submit">حفظ التعديلات</button>
+                                <div><label>{{ __('plans.form.name') }}<input type="text" name="name" dir="auto" value="{{ $plan->name }}" placeholder="{{ __('plans.form.name') }}" required maxlength="255"></div>
+                                <div><label>{{ __('plans.form.price') }}<input type="number" name="price" value="{{ $plan->price }}" placeholder="{{ __('plans.form.price') }}" required min="0.01" step="0.01"></div>
+                                <div><label>{{ __('plans.form.duration_days') }}<input type="number" name="duration_days" value="{{ $plan->duration_days }}" placeholder="{{ __('plans.form.duration_days') }}" required min="1" max="3650"></div>
+                                <div><label>{{ __('plans.form.max_freeze_days') }}<input type="number" name="max_freeze_days" value="{{ $plan->max_freeze_days }}" placeholder="{{ __('plans.form.max_freeze_days') }}" required min="0" max="365"></div>
+                                <div><label>{{ __('plans.form.description') }}<textarea name="description" dir="auto" placeholder="{{ __('plans.form.description') }}" maxlength="1000" rows="2">{{ $plan->description }}</textarea></label></div>
+                                <button type="submit">{{ __('common.actions.save') }}</button>
                             </form>
                         </details>
 
                         @if($plan->is_active)
                             <form class="inline-form" method="POST" action="{{ route('plans.status', $plan) }}"
-                                  onsubmit="return confirm('هل تريد تعطيل هذه الباقة؟ لن تظهر في الاشتراكات الجديدة، والاشتراكات الحالية لن تتغير.');">
+                                  onsubmit="return confirm(@js(__('plans.confirm.deactivate')));">
                                 @csrf
                                 <input type="hidden" name="is_active" value="0">
-                                <button class="btn-warn" type="submit">تعطيل</button>
+                                <button class="btn-warn" type="submit">{{ __('common.actions.deactivate') }}</button>
                             </form>
                         @else
                             <form class="inline-form" method="POST" action="{{ route('plans.status', $plan) }}">
                                 @csrf
                                 <input type="hidden" name="is_active" value="1">
-                                <button class="btn-success" type="submit">تفعيل</button>
+                                <button class="btn-success" type="submit">{{ __('common.actions.activate') }}</button>
                             </form>
                         @endif
 
                         <form class="inline-form" method="POST" action="{{ route('plans.destroy', $plan) }}"
-                              onsubmit="return confirm('هل تريد حذف هذه الباقة نهائياً؟ لا يمكن حذف باقة مرتبطة بأي اشتراك؛ عطّلها بدلاً من ذلك.');">
+                              onsubmit="return confirm(@js(__('plans.confirm.delete')));">
                             @csrf
                             @method('DELETE')
-                            <button class="btn-danger" type="submit">حذف</button>
+                            <button class="btn-danger" type="submit">{{ __('common.actions.delete') }}</button>
                         </form>
                     </td>
                     @endcan
                 </tr>
             @empty
-                <tr><td colspan="7">لا توجد باقات.</td></tr>
+                <tr><td colspan="7">{{ __('plans.table.empty') }}</td></tr>
             @endforelse
         </tbody>
     </table>
 
-    <h3>المشتركون وحالة المستحقات</h3>
+    <h3>{{ __('members.table.title') }}</h3>
     @can('view-members')
-        <p><a href="{{ route('members.index') }}">ابحث عن مشترك بالاسم أو الجوال أو رقم العضوية، واعرض تفاصيله الكاملة</a></p>
+        <p><a href="{{ route('members.index') }}">{{ __('members.table.search_link') }}</a></p>
     @endcan
     <table>
         <thead>
             <tr>
-                <th>الاسم</th>
-                <th>الجوال</th>
-                <th>الحالة</th>
-                <th>المستحقات غير المدفوعة</th>
+                <th>{{ __('members.table.name') }}</th>
+                <th>{{ __('members.table.phone') }}</th>
+                <th>{{ __('members.table.status') }}</th>
+                <th>{{ __('members.table.unpaid') }}</th>
                 @canany(['manage-members', 'change-member-status'])
-                <th>الإجراءات</th>
+                <th>{{ __('common.actions.actions') }}</th>
                 @endcanany
             </tr>
         </thead>
@@ -290,23 +290,23 @@
                     </td>
                     <td>
                         @if((float) $member->unpaid_amount > 0)
-                            <span class="text-danger">{{ number_format((float) $member->unpaid_amount, 2) }} (يوجد مستحق يمنع التجديد)</span>
+                            <span class="text-danger">{{ __('members.table.unpaid_blocks', ['amount' => number_format((float) $member->unpaid_amount, 2)]) }}</span>
                         @else
-                            <span class="text-success">لا توجد مستحقات</span>
+                            <span class="text-success">{{ __('members.table.no_dues') }}</span>
                         @endif
                     </td>
                     @canany(['manage-members', 'change-member-status'])
                     <td>
                         @can('manage-members')
                         <details class="row-edit">
-                            <summary>تعديل</summary>
+                            <summary>{{ __('common.actions.edit') }}</summary>
                             <form method="POST" action="{{ route('members.update', $member) }}">
                                 @csrf
                                 @method('PUT')
-                                <div><input type="text" name="name" dir="auto" value="{{ $member->name }}" placeholder="اسم المشترك" required maxlength="255"></div>
-                                <div><input type="text" name="phone" value="{{ $member->phone }}" placeholder="رقم الجوال" required maxlength="30"></div>
-                                <div><input type="email" name="email" value="{{ $member->email }}" placeholder="البريد الإلكتروني (اختياري)" maxlength="255"></div>
-                                <button type="submit">حفظ التعديلات</button>
+                                <div><input type="text" name="name" dir="auto" value="{{ $member->name }}" placeholder="{{ __('members.form.name') }}" required maxlength="255"></div>
+                                <div><input type="text" name="phone" value="{{ $member->phone }}" placeholder="{{ __('members.form.phone') }}" required maxlength="30"></div>
+                                <div><input type="email" name="email" value="{{ $member->email }}" placeholder="{{ __('members.form.email') }}" maxlength="255"></div>
+                                <button type="submit">{{ __('common.actions.save') }}</button>
                             </form>
                         </details>
                         @endcan
@@ -314,59 +314,59 @@
                         @can('change-member-status')
                         @if($member->isActive())
                             <form class="inline-form" method="POST" action="{{ route('members.status', $member) }}"
-                                  onsubmit="return confirm('هل تريد تعطيل هذا المشترك؟ لن يمكن إنشاء اشتراكات أو تجديدات له حتى يُعاد تفعيله.');">
+                                  onsubmit="return confirm(@js(__('members.confirm.deactivate')));">
                                 @csrf
                                 <input type="hidden" name="status" value="inactive">
-                                <button class="btn-warn" type="submit">تعطيل</button>
+                                <button class="btn-warn" type="submit">{{ __('common.actions.deactivate') }}</button>
                             </form>
                         @else
                             <form class="inline-form" method="POST" action="{{ route('members.status', $member) }}">
                                 @csrf
                                 <input type="hidden" name="status" value="active">
-                                <button class="btn-success" type="submit">تفعيل</button>
+                                <button class="btn-success" type="submit">{{ __('common.actions.activate') }}</button>
                             </form>
                         @endif
                         @endcan
 
                         @can('manage-members')
                         <form class="inline-form" method="POST" action="{{ route('members.destroy', $member) }}"
-                              onsubmit="return confirm('هل تريد حذف هذا المشترك؟ سيُخفى من القوائم مع الاحتفاظ بسجلاته المالية. لا يمكن حذف من لديه اشتراك نشط أو مجمد أو مستحقات غير مسددة.');">
+                              onsubmit="return confirm(@js(__('members.confirm.delete')));">
                             @csrf
                             @method('DELETE')
-                            <button class="btn-danger" type="submit">حذف</button>
+                            <button class="btn-danger" type="submit">{{ __('common.actions.delete') }}</button>
                         </form>
                         @endcan
                     </td>
                     @endcanany
                 </tr>
             @empty
-                <tr><td colspan="6">لا يوجد مشتركون حتى الآن.</td></tr>
+                <tr><td colspan="6">{{ __('members.table.empty') }}</td></tr>
             @endforelse
         </tbody>
     </table>
     @include('partials.pagination', ['paginator' => $members])
 
-    <h3>الاشتراكات</h3>
+    <h3>{{ __('subscriptions.table.title') }}</h3>
     <table>
         <thead>
             <tr>
-                <th>المشترك</th>
-                <th>الباقة</th>
-                <th>تاريخ البداية</th>
-                <th>تاريخ الانتهاء</th>
-                <th>الحالة</th>
-                <th>أيام التجميد</th>
-                <th>الإجراءات</th>
+                <th>{{ __('subscriptions.table.member') }}</th>
+                <th>{{ __('subscriptions.table.plan') }}</th>
+                <th>{{ __('subscriptions.table.starts_at') }}</th>
+                <th>{{ __('subscriptions.table.ends_at') }}</th>
+                <th>{{ __('subscriptions.table.status') }}</th>
+                <th>{{ __('subscriptions.table.frozen_days') }}</th>
+                <th>{{ __('common.actions.actions') }}</th>
             </tr>
         </thead>
         <tbody>
             @forelse($subscriptions as $sub)
                 <tr>
-                    <td><bdi>{{ $sub->member->name }}</bdi>@if($sub->member->trashed()) <span class="badge">محذوف</span>@endif</td>
+                    <td><bdi>{{ $sub->member->name }}</bdi>@if($sub->member->trashed()) <span class="badge">{{ __('members.deleted_badge') }}</span>@endif</td>
                     <td>
                         <bdi>{{ $sub->plan->name }}</bdi>
                         @if($sub->createdBy)
-                            <div class="audit-note">أنشأه: <bdi>{{ $sub->createdBy->name }}</bdi></div>
+                            <div class="audit-note">{{ __('subscriptions.table.created_by') }} <bdi>{{ $sub->createdBy->name }}</bdi></div>
                         @endif
                     </td>
                     <td>{{ $sub->starts_at?->toDateString() }}</td>
@@ -374,7 +374,7 @@
                     <td>
                         {{ $sub->status }}
                         @if($sub->status === 'cancelled' && $sub->cancelled_at)
-                            <div class="audit-note">ملغى في {{ $sub->cancelled_at->format('Y-m-d H:i') }} بواسطة <bdi>{{ $sub->cancelledBy?->name }}</bdi><br>السبب: <bdi>{{ $sub->cancellation_reason }}</bdi></div>
+                            <div class="audit-note">{{ __('subscriptions.table.cancelled', ['date' => $sub->cancelled_at->format('Y-m-d H:i')]) }} <bdi>{{ $sub->cancelledBy?->name }}</bdi><br>{{ __('subscriptions.table.reason') }} <bdi>{{ $sub->cancellation_reason }}</bdi></div>
                         @endif
                     </td>
                     <td>{{ $sub->frozen_days_used }} / {{ $sub->plan->max_freeze_days }}</td>
@@ -389,15 +389,15 @@
                                 $renewDiscounts = $discountOptions->filter(fn ($d) => $d->plan_id === null || (int) $d->plan_id === (int) $sub->plan_id);
                             @endphp
                             @if($renewDiscounts->isNotEmpty())
-                            <select name="discount_id" aria-label="خصم التجديد">
-                                <option value="">بدون خصم</option>
+                            <select name="discount_id" aria-label="{{ __('subscriptions.table.renew_discount') }}">
+                                <option value="">{{ __('subscriptions.form.no_discount') }}</option>
                                 @foreach($renewDiscounts as $discount)
                                     <option value="{{ $discount->id }}">{{ $discount->name }} - {{ $discount->valueLabel() }}</option>
                                 @endforeach
                             </select>
                             @endif
                             @endcan
-                            <button type="submit">طلب تجديد</button>
+                            <button type="submit">{{ __('subscriptions.table.renew') }}</button>
                         </form>
                         @endif
                         @endcan
@@ -406,14 +406,14 @@
                         @if($sub->status === 'active')
                             <form class="inline-form" method="POST" action="{{ route('subscriptions.freeze', $sub) }}">
                                 @csrf
-                                <button class="btn-warn" type="submit">تجميد</button>
+                                <button class="btn-warn" type="submit">{{ __('subscriptions.table.freeze') }}</button>
                             </form>
                         @endif
 
                         @if($sub->status === 'frozen')
                             <form class="inline-form" method="POST" action="{{ route('subscriptions.unfreeze', $sub) }}">
                                 @csrf
-                                <button class="btn-success" type="submit">فك التجميد</button>
+                                <button class="btn-success" type="submit">{{ __('subscriptions.table.unfreeze') }}</button>
                             </form>
                         @endif
                         @endcan
@@ -421,12 +421,12 @@
                         @can('cancel-subscription')
                         @if(in_array($sub->status, ['active', 'frozen', 'pending'], true))
                         <details class="row-edit">
-                            <summary>إلغاء الاشتراك</summary>
+                            <summary>{{ __('subscriptions.table.cancel') }}</summary>
                             <form method="POST" action="{{ route('subscriptions.cancel', $sub) }}"
-                                  onsubmit="return confirm('هل تريد إلغاء هذا الاشتراك فوراً؟ ستُلغى معه فواتيره غير المسددة. لن تتغير الدفعات المسددة ولن يُنشأ استرداد تلقائي.');">
+                                  onsubmit="return confirm(@js(__('subscriptions.table.cancel_confirm')));">
                                 @csrf
-                                <label>سبب الإلغاء<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
-                                <button class="btn-danger" type="submit">تأكيد إلغاء الاشتراك</button>
+                                <label>{{ __('subscriptions.table.cancel_reason') }}<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
+                                <button class="btn-danger" type="submit">{{ __('subscriptions.table.cancel_submit') }}</button>
                             </form>
                         </details>
                         @endif
@@ -434,31 +434,31 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="7">لا توجد اشتراكات مسجلة.</td></tr>
+                <tr><td colspan="7">{{ __('subscriptions.table.empty') }}</td></tr>
             @endforelse
         </tbody>
     </table>
     @include('partials.pagination', ['paginator' => $subscriptions])
 
-    <h3>المدفوعات والمستحقات</h3>
+    <h3>{{ __('payments.table.title') }}</h3>
     <table>
         <thead>
             <tr>
-                <th>المشترك</th>
-                <th>المبلغ</th>
-                <th>الحالة</th>
-                <th>البيان</th>
-                <th>تسجيل السداد</th>
+                <th>{{ __('payments.table.member') }}</th>
+                <th>{{ __('payments.table.amount') }}</th>
+                <th>{{ __('payments.table.status') }}</th>
+                <th>{{ __('payments.table.description') }}</th>
+                <th>{{ __('payments.table.record') }}</th>
             </tr>
         </thead>
         <tbody>
             @forelse($payments as $payment)
                 <tr>
-                    <td><bdi>{{ $payment->member->name }}</bdi>@if($payment->member->trashed()) <span class="badge">محذوف</span>@endif</td>
+                    <td><bdi>{{ $payment->member->name }}</bdi>@if($payment->member->trashed()) <span class="badge">{{ __('members.deleted_badge') }}</span>@endif</td>
                     <td>
                         {{ $payment->amount }}
                         @if($payment->refunds->isNotEmpty())
-                            <div class="audit-note">المسترد: {{ \App\Services\RefundService::refundedAmount($payment) }}</div>
+                            <div class="audit-note">{{ __('payments.table.refunded') }} {{ \App\Services\RefundService::refundedAmount($payment) }}</div>
                         @endif
                     </td>
                     <td>
@@ -466,31 +466,31 @@
                             {{ $payment->status }}
                         </span>
                         @if($payment->status === 'cancelled' && $payment->cancelled_at)
-                            <div class="audit-note">ملغاة في {{ $payment->cancelled_at->format('Y-m-d H:i') }} بواسطة <bdi>{{ $payment->cancelledBy?->name }}</bdi><br>السبب: <bdi>{{ $payment->cancellation_reason }}</bdi></div>
+                            <div class="audit-note">{{ __('payments.table.cancelled', ['date' => $payment->cancelled_at->format('Y-m-d H:i')]) }} <bdi>{{ $payment->cancelledBy?->name }}</bdi><br>{{ __('payments.table.reason') }} <bdi>{{ $payment->cancellation_reason }}</bdi></div>
                         @endif
                         @foreach($payment->refunds as $refund)
-                            <div class="audit-note">استرداد {{ $refund->amount }} في {{ $refund->refunded_at->format('Y-m-d H:i') }} بواسطة <bdi>{{ $refund->refundedBy?->name }}</bdi><br>
+                            <div class="audit-note">{{ __('payments.table.refund', ['amount' => $refund->amount, 'date' => $refund->refunded_at->format('Y-m-d H:i')]) }} <bdi>{{ $refund->refundedBy?->name }}</bdi><br>
                                 @if($refund->refunded_from_user_id)
-                                    من صندوق: <bdi>{{ $refund->refundedFrom?->name }}</bdi> · الوسيلة: {{ \App\Http\Controllers\ReportController::METHOD_LABELS[$refund->refund_method] ?? $refund->refund_method }}<br>
+                                    {{ __('payments.table.refund_from') }} <bdi>{{ $refund->refundedFrom?->name }}</bdi> {{ __('payments.table.refund_method', ['method' => \App\Models\Payment::methodLabel($refund->refund_method)]) }}<br>
                                 @else
-                                    الصندوق والوسيلة: غير مسجّلين (استرداد قديم)<br>
+                                    {{ __('payments.table.refund_legacy') }}<br>
                                 @endif
-                                السبب: <bdi>{{ $refund->reason }}</bdi>
+                                {{ __('payments.table.reason') }} <bdi>{{ $refund->reason }}</bdi>
                                 @can('view-refund-receipt')
-                                    <br><a href="{{ route('receipts.refund', $refund) }}" target="_blank" rel="noopener">طباعة إيصال الاسترداد</a>
+                                    <br><a href="{{ route('receipts.refund', $refund) }}" target="_blank" rel="noopener">{{ __('payments.table.refund_receipt') }}</a>
                                 @endcan</div>
                         @endforeach
                     </td>
                     <td>
                         <bdi>{{ $payment->notes }}</bdi>
                         @if($payment->createdBy)
-                            <div class="audit-note">أصدرها: <bdi>{{ $payment->createdBy->name }}</bdi></div>
+                            <div class="audit-note">{{ __('payments.table.issued_by') }} <bdi>{{ $payment->createdBy->name }}</bdi></div>
                         @endif
                         @if($payment->paidBy)
-                            <div class="audit-note">سجّل السداد: <bdi>{{ $payment->paidBy->name }}</bdi>@if($payment->paid_at) في {{ $payment->paid_at->format('Y-m-d H:i') }}@endif</div>
+                            <div class="audit-note">{{ __('payments.table.paid_by') }} <bdi>{{ $payment->paidBy->name }}</bdi>@if($payment->paid_at) {{ __('payments.table.paid_at', ['date' => $payment->paid_at->format('Y-m-d H:i')]) }}@endif</div>
                         @endif
                         @if($payment->status === 'paid' && auth()->user()->can('view-payment-receipt') && (! $payment->member->trashed() || auth()->user()->can('view-deleted-members')))
-                            <div class="audit-note"><a href="{{ route('receipts.payment', $payment) }}" target="_blank" rel="noopener">طباعة إيصال الدفع</a></div>
+                            <div class="audit-note"><a href="{{ route('receipts.payment', $payment) }}" target="_blank" rel="noopener">{{ __('payments.table.payment_receipt') }}</a></div>
                         @endif
                     </td>
                     <td>
@@ -499,39 +499,39 @@
                             <form class="inline-form" method="POST" action="{{ route('payments.pay', $payment) }}">
                                 @csrf
                                 <select name="payment_method">
-                                    <option value="cash">نقداً</option>
-                                    <option value="card">بطاقة</option>
-                                    <option value="transfer">تحويل بنكي</option>
+                                    <option value="cash">{{ \App\Models\Payment::methodLabel('cash') }}</option>
+                                    <option value="card">{{ \App\Models\Payment::methodLabel('card') }}</option>
+                                    <option value="transfer">{{ \App\Models\Payment::methodLabel('transfer') }}</option>
                                 </select>
-                                <button class="btn-success" type="submit">تأكيد الدفع والتجديد</button>
+                                <button class="btn-success" type="submit">{{ __('payments.table.pay') }}</button>
                             </form>
                             @else
-                                غير مدفوع
+                                {{ __('payments.table.unpaid') }}
                             @endcan
 
                             @can('cancel-invoice')
                             <details class="row-edit">
-                                <summary>إلغاء الفاتورة</summary>
+                                <summary>{{ __('payments.table.cancel') }}</summary>
                                 <form method="POST" action="{{ route('payments.cancel', $payment) }}"
-                                      onsubmit="return confirm('هل تريد إلغاء هذه الفاتورة غير المسددة؟ لن تُحذف، ولن تُحسب مستحقاً على المشترك.{{ $payment->subscription?->status === 'pending' ? ' سيُلغى معها اشتراكها المعلّق.' : '' }}');">
+                                      onsubmit="return confirm(@js(__($payment->subscription?->status === 'pending' ? 'payments.table.cancel_confirm_pending' : 'payments.table.cancel_confirm')));">
                                     @csrf
-                                    <label>سبب الإلغاء<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
-                                    <button class="btn-danger" type="submit">تأكيد إلغاء الفاتورة</button>
+                                    <label>{{ __('payments.table.cancel_reason') }}<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
+                                    <button class="btn-danger" type="submit">{{ __('payments.table.cancel_submit') }}</button>
                                 </form>
                             </details>
                             @endcan
                         @elseif($payment->status === 'paid')
-                            مدفوع ({{ $payment->paid_at ? \App\Support\BusinessDay::dateOf($payment->paid_at) : '' }})
+                            {{ __('payments.table.paid', ['date' => $payment->paid_at ? \App\Support\BusinessDay::dateOf($payment->paid_at) : '']) }}
 
                             @can('refund-payment')
                             <details class="row-edit">
-                                <summary>استرداد</summary>
+                                <summary>{{ __('payments.refund_form.title') }}</summary>
                                 <form method="POST" action="{{ route('payments.refunds.store', $payment) }}"
-                                      onsubmit="return confirm('هل تريد تسجيل هذا الاسترداد؟ لا يمكن حذفه أو تعديله بعد تسجيله، ولن يُلغى الاشتراك تلقائياً.');">
+                                      onsubmit="return confirm(@js(__('payments.refund_form.confirm')));">
                                     @csrf
                                     <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
-                                    <label>المبلغ (الحد الأقصى {{ number_format((float) $payment->amount - (float) \App\Services\RefundService::refundedAmount($payment), 2, '.', '') }})<input type="number" name="amount" step="0.01" min="0.01" required></label>
-                                    <label>من صندوق (الموظف الذي خرج المبلغ من درجه)
+                                    <label>{{ __('payments.refund_form.amount', ['max' => number_format((float) $payment->amount - (float) \App\Services\RefundService::refundedAmount($payment), 2, '.', '')]) }}<input type="number" name="amount" step="0.01" min="0.01" required></label>
+                                    <label>{{ __('payments.refund_form.source') }}
                                         <select name="refunded_from_user_id" required>
                                             @php $defaultSource = $refundSources->contains('id', $payment->paid_by) ? $payment->paid_by : auth()->id(); @endphp
                                             @foreach($refundSources as $source)
@@ -539,25 +539,25 @@
                                             @endforeach
                                         </select>
                                     </label>
-                                    <label>وسيلة الاسترداد
+                                    <label>{{ __('payments.refund_form.method') }}
                                         <select name="refund_method" required>
-                                            @foreach(['cash' => 'نقداً', 'card' => 'بطاقة', 'transfer' => 'تحويل بنكي'] as $value => $label)
-                                                <option value="{{ $value }}" @selected($value === ($payment->payment_method ?? 'cash'))>{{ $label }}</option>
+                                            @foreach(['cash', 'card', 'transfer'] as $value)
+                                                <option value="{{ $value }}" @selected($value === ($payment->payment_method ?? 'cash'))>{{ \App\Models\Payment::methodLabel($value) }}</option>
                                             @endforeach
                                         </select>
                                     </label>
-                                    <label>سبب الاسترداد<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
-                                    <button class="btn-danger" type="submit">تأكيد الاسترداد</button>
+                                    <label>{{ __('payments.refund_form.reason') }}<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
+                                    <button class="btn-danger" type="submit">{{ __('payments.refund_form.submit') }}</button>
                                 </form>
                             </details>
                             @endcan
                         @elseif($payment->status === 'cancelled')
-                            ملغاة
+                            {{ __('payments.table.cancelled_short') }}
                         @endif
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="5">لا توجد سجلات مالية.</td></tr>
+                <tr><td colspan="5">{{ __('payments.table.empty') }}</td></tr>
             @endforelse
         </tbody>
     </table>

@@ -5,7 +5,7 @@ namespace Tests\Unit;
 use App\Support\MemberSearch;
 use App\Support\SearchText;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 /**
  * Search text rules without a database: Arabic letter folding, harakat

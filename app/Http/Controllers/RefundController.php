@@ -30,21 +30,21 @@ class RefundController extends Controller
             'refund_method' => ['required', Rule::in(RefundService::METHODS)],
             'idempotency_key' => ['nullable', 'string', 'max:64'],
         ], [
-            'amount.required' => 'يجب إدخال مبلغ الاسترداد.',
-            'amount.numeric' => 'يجب أن يكون مبلغ الاسترداد رقماً.',
-            'amount.decimal' => 'يجب ألا يزيد مبلغ الاسترداد عن منزلتين عشريتين.',
-            'amount.gt' => 'يجب أن يكون مبلغ الاسترداد أكبر من صفر.',
-            'amount.max' => 'مبلغ الاسترداد كبير جداً.',
-            'reason.required' => 'يجب كتابة سبب الاسترداد.',
-            'reason.string' => 'سبب الاسترداد غير صالح.',
-            'reason.max' => 'يجب ألا يتجاوز سبب الاسترداد 500 حرف.',
-            'refunded_from_user_id.required' => 'يجب اختيار الموظف الذي خرج المبلغ من صندوقه.',
-            'refunded_from_user_id.integer' => 'الموظف المحدد غير صالح.',
-            'refunded_from_user_id.exists' => 'الموظف المحدد كمصدر للمبلغ غير موجود أو حسابه معطّل.',
-            'refund_method.required' => 'يجب اختيار وسيلة الاسترداد.',
-            'refund_method.in' => 'وسيلة الاسترداد غير صالحة.',
-            'idempotency_key.string' => 'الطلب غير صالح.',
-            'idempotency_key.max' => 'الطلب غير صالح.',
+            'amount.required' => __('payments.validation.refund_amount_required'),
+            'amount.numeric' => __('payments.validation.refund_amount_numeric'),
+            'amount.decimal' => __('payments.validation.refund_amount_decimal'),
+            'amount.gt' => __('payments.validation.refund_amount_gt'),
+            'amount.max' => __('payments.validation.refund_amount_max'),
+            'reason.required' => __('payments.validation.refund_reason_required'),
+            'reason.string' => __('payments.validation.refund_reason_string'),
+            'reason.max' => __('payments.validation.refund_reason_max'),
+            'refunded_from_user_id.required' => __('payments.validation.refund_source_required'),
+            'refunded_from_user_id.integer' => __('payments.validation.refund_source_integer'),
+            'refunded_from_user_id.exists' => __('payments.validation.refund_source_exists'),
+            'refund_method.required' => __('payments.validation.refund_method_required'),
+            'refund_method.in' => __('payments.validation.refund_method_in'),
+            'idempotency_key.string' => __('payments.validation.invalid_request'),
+            'idempotency_key.max' => __('payments.validation.invalid_request'),
         ]);
 
         $this->refundService->refund(
@@ -59,6 +59,6 @@ class RefundController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم تسجيل الاسترداد. لم تتغير بيانات الدفعة الأصلية.');
+            ->with('success', __('payments.flash.refunded'));
     }
 }

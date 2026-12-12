@@ -38,7 +38,7 @@ class RefundService
         ?string $idempotencyKey = null,
     ): Refund {
         if (! in_array($method, self::METHODS, true)) {
-            throw new BusinessRuleException('وسيلة الاسترداد غير صالحة.');
+            throw new BusinessRuleException(__('payments.errors.refund_invalid_method'));
         }
 
         try {
@@ -49,12 +49,12 @@ class RefundService
                 $this->ensureNewRequest($idempotencyKey);
 
                 if ($locked->status !== 'paid') {
-                    throw new BusinessRuleException('لا يمكن استرداد دفعة غير مسددة.');
+                    throw new BusinessRuleException(__('payments.errors.refund_unpaid'));
                 }
 
                 $cents = self::toCents($amount);
                 if ($cents <= 0) {
-                    throw new BusinessRuleException('يجب أن يكون مبلغ الاسترداد أكبر من صفر.');
+                    throw new BusinessRuleException(__('payments.errors.refund_amount_positive'));
                 }
 
                 $refunded = self::toCents((string) Refund::where('payment_id', $locked->id)->sum('amount'));
@@ -62,7 +62,7 @@ class RefundService
 
                 if ($cents > $remaining) {
                     throw new BusinessRuleException(
-                        'مبلغ الاسترداد أكبر من المتبقي القابل للاسترداد من هذه الدفعة ('.self::fromCents(max(0, $remaining)).').'
+                        __('payments.errors.refund_exceeds', ['remaining' => self::fromCents(max(0, $remaining))])
                     );
                 }
 
@@ -81,12 +81,12 @@ class RefundService
                 // can no longer refund.
                 $actor = $users->firstWhere('id', $user->id);
                 if ($actor === null || ! $actor->isActive() || ! $actor->isAdmin()) {
-                    throw new BusinessRuleException('لم تعد تملك صلاحية استرداد الدفعات.');
+                    throw new BusinessRuleException(__('payments.errors.refund_no_permission'));
                 }
 
                 $drawer = $users->firstWhere('id', $refundedFrom->id);
                 if ($drawer === null || ! $drawer->isActive() || ! in_array($drawer->role, User::ROLES, true)) {
-                    throw new BusinessRuleException('الموظف المحدد كمصدر للمبلغ غير موجود أو حسابه معطّل.');
+                    throw new BusinessRuleException(__('payments.errors.refund_source_invalid'));
                 }
 
                 return Refund::create([
@@ -102,7 +102,7 @@ class RefundService
             });
         } catch (UniqueConstraintViolationException $e) {
             if ($idempotencyKey !== null && Refund::where('idempotency_key', $idempotencyKey)->exists()) {
-                throw new BusinessRuleException('تمت معالجة هذا الطلب مسبقاً.');
+                throw new BusinessRuleException(__('payments.errors.already_processed'));
             }
 
             throw $e;
@@ -118,7 +118,7 @@ class RefundService
     private function ensureNewRequest(?string $idempotencyKey): void
     {
         if ($idempotencyKey !== null && Refund::where('idempotency_key', $idempotencyKey)->exists()) {
-            throw new BusinessRuleException('تمت معالجة هذا الطلب مسبقاً.');
+            throw new BusinessRuleException(__('payments.errors.already_processed'));
         }
     }
 

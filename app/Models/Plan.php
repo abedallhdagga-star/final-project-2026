@@ -49,7 +49,7 @@ class Plan extends Model
 
     public function statusLabel(): string
     {
-        return $this->is_active ? 'نشطة' : 'معطّلة';
+        return __($this->is_active ? 'plans.status.active' : 'plans.status.inactive');
     }
 
     public function subscriptions(): HasMany

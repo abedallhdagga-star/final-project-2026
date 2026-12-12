@@ -4,7 +4,7 @@ namespace Tests\Unit;
 
 use App\Models\Member;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 class MemberStatusTest extends TestCase
 {

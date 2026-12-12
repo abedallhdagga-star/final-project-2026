@@ -4,16 +4,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>البحث عن المشتركين</title>
+    <title>{{ __('members.search.title') }}</title>
     <meta name="color-scheme" content="light">
     @include('cash-closing.partials.styles')
 </head>
 <body>
 @php
-    $statusOptions = ['all' => 'الكل', 'active' => 'نشط', 'inactive' => 'معطّل', 'dues' => 'لديه مستحقات'];
+    $statusOptions = collect(['all', 'active', 'inactive', 'dues'])->mapWithKeys(fn ($value) => [$value => __('members.search.filters.'.$value)])->all();
 @endphp
 
-    @include('cash-closing.partials.topbar', ['title' => 'البحث عن المشتركين'])
+    @include('cash-closing.partials.topbar', ['title' => __('members.search.title')])
 
     @if($searchErrors !== [])
         <div class="alert-error" role="alert">
@@ -27,12 +27,12 @@
         {{-- GET form: submitting it sends no page number, so a new search starts on page 1. --}}
         <form method="GET" action="{{ route('members.index') }}" class="filters" role="search">
             <div>
-                <label for="q">الاسم أو الجوال أو رقم العضوية</label>
+                <label for="q">{{ __('members.search.query') }}</label>
                 <input type="search" id="q" name="q" dir="auto" value="{{ $q }}" maxlength="{{ \App\Support\MemberSearch::MAX_LENGTH }}"
-                       placeholder="مثال: أحمد، 0599، ‎#000123" style="min-width: 280px;">
+                       placeholder="{{ __('members.search.placeholder') }}" style="min-width: 280px;">
             </div>
             <div>
-                <label for="status">الحالة</label>
+                <label for="status">{{ __('members.search.status') }}</label>
                 <select id="status" name="status">
                     @foreach($statusOptions as $value => $label)
                         <option value="{{ $value }}" @selected($status === $value)>{{ $label }}</option>
@@ -43,18 +43,18 @@
                 <div>
                     <label>
                         <input type="checkbox" name="deleted" value="1" @checked($withDeleted)>
-                        عرض المحذوفين
+                        {{ __('members.search.show_deleted') }}
                     </label>
                 </div>
             @endcan
             <div>
-                <button type="submit">بحث</button>
-                <a class="btn-plain btn-link" href="{{ route('members.index') }}">مسح البحث</a>
+                <button type="submit">{{ __('members.search.submit') }}</button>
+                <a class="btn-plain btn-link" href="{{ route('members.index') }}">{{ __('members.search.clear') }}</a>
             </div>
         </form>
         <div class="audit-note">
-            البحث بالاسم يتجاهل الفرق بين (أ إ آ ا) و(ة ه) و(ى ي) و(ؤ و) و(ئ ي) والتشكيل. البحث بالأرقام (3 أرقام أو أكثر) يبحث في الجوال وفي رقم العضوية،
-            واكتب ‎#123 أو M-123 للبحث برقم العضوية فقط.
+            {{ __('members.search.help_name') }}
+            {{ __('members.search.help_number') }}
         </div>
     </div>
 
@@ -62,12 +62,12 @@
         <table>
             <thead>
                 <tr>
-                    <th>رقم العضوية</th>
-                    <th>الاسم</th>
-                    <th>الجوال</th>
-                    <th>الحالة</th>
-                    <th class="num">المستحقات غير المسددة</th>
-                    <th>آخر اشتراك</th>
+                    <th>{{ __('members.search.columns.number') }}</th>
+                    <th>{{ __('members.search.columns.name') }}</th>
+                    <th>{{ __('members.search.columns.phone') }}</th>
+                    <th>{{ __('members.search.columns.status') }}</th>
+                    <th class="num">{{ __('members.search.columns.unpaid') }}</th>
+                    <th>{{ __('members.search.columns.latest') }}</th>
                     <th></th>
                 </tr>
             </thead>
@@ -79,7 +79,7 @@
                         <td>
                             <bdi>{{ $member->name }}</bdi>
                             @if($member->trashed())
-                                <span class="badge">محذوف</span>
+                                <span class="badge">{{ __('members.deleted_badge') }}</span>
                             @endif
                         </td>
                         <td><bdi dir="ltr">{{ $member->phone }}</bdi></td>
@@ -92,17 +92,17 @@
                             @endif
                         </td>
                         <td>{{ \App\Services\MemberSearchService::subscriptionStatusLabel($member->latest_subscription_status) }}</td>
-                        <td><a href="{{ route('members.show', $member) }}">التفاصيل</a></td>
+                        <td><a href="{{ route('members.show', $member) }}">{{ __('members.search.details') }}</a></td>
                     </tr>
                 @empty
                     <tr>
                         <td colspan="7">
                             @if($q !== '')
-                                لا توجد نتائج مطابقة لـ «{{ $q }}».
+                                {{ __('members.search.no_results', ['q' => $q]) }}
                             @else
-                                لا يوجد مشتركون مطابقون لهذا الفلتر.
+                                {{ __('members.search.no_filter_results') }}
                             @endif
-                            <a class="btn-plain btn-link" href="{{ route('members.index') }}">مسح البحث</a>
+                            <a class="btn-plain btn-link" href="{{ route('members.index') }}">{{ __('members.search.clear') }}</a>
                         </td>
                     </tr>
                 @endforelse

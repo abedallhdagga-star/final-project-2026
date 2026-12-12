@@ -32,7 +32,7 @@ class PaymentController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم تسجيل الدفع وتحديث حالة الاشتراك تلقائياً.');
+            ->with('success', __('payments.flash.paid'));
     }
 
     /**
@@ -47,6 +47,6 @@ class PaymentController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم إلغاء الفاتورة. لم يُحذف أي سجل.');
+            ->with('success', __('payments.flash.invoice_cancelled'));
     }
 }

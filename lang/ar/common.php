@@ -23,6 +23,16 @@ return [
         'cashier' => 'كاشير',
     ],
 
+    // Row action buttons shared by the dashboard tables.
+    'actions' => [
+        'actions' => 'الإجراءات',
+        'edit' => 'تعديل',
+        'save' => 'حفظ التعديلات',
+        'activate' => 'تفعيل',
+        'deactivate' => 'تعطيل',
+        'delete' => 'حذف',
+    ],
+
     // partials/pagination.
     'pagination' => [
         'label' => 'التنقل بين الصفحات',

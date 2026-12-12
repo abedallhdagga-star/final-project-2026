@@ -53,7 +53,7 @@ class PlanService
             $locked = Plan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
 
             if ($locked->is_active === $active) {
-                throw new BusinessRuleException($active ? 'هذه الباقة مفعّلة بالفعل.' : 'هذه الباقة معطّلة بالفعل.');
+                throw new BusinessRuleException(__($active ? 'plans.errors.already_active' : 'plans.errors.already_inactive'));
             }
 
             $locked->update(['is_active' => $active]);
@@ -97,13 +97,13 @@ class PlanService
 
             if ($locked->subscriptions()->exists()) {
                 throw new BusinessRuleException(
-                    'لا يمكن حذف هذه الباقة لأنها مرتبطة باشتراكات (حتى المنتهية أو الملغاة). يمكنك تعطيلها بدلاً من حذفها.'
+                    __('plans.errors.delete_has_subscriptions')
                 );
             }
 
             if ($locked->discounts()->exists()) {
                 throw new BusinessRuleException(
-                    'لا يمكن حذف هذه الباقة لأنها مرتبطة بخصومات. احذف هذه الخصومات أو غيّر باقتها أولاً، أو عطّل الباقة بدلاً من حذفها.'
+                    __('plans.errors.delete_has_discounts')
                 );
             }
 

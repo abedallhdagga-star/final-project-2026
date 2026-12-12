@@ -34,11 +34,11 @@ final class DiscountCalculator
         };
 
         if ($discount <= 0) {
-            throw new BusinessRuleException('قيمة هذا الخصم على سعر الباقة أقل من قرش واحد، فلا يمكن تطبيقه.');
+            throw new BusinessRuleException(__('subscriptions.errors.discount_below_cent'));
         }
 
         if ($discount >= $listCents) {
-            throw new BusinessRuleException('قيمة الخصم يجب أن تكون أقل من سعر الباقة ('.Money::format($listCents).').');
+            throw new BusinessRuleException(__('subscriptions.errors.discount_not_below_price', ['price' => Money::format($listCents)]));
         }
 
         return ['list' => $listCents, 'discount' => $discount, 'net' => $listCents - $discount];

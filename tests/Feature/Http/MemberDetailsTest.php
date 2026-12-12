@@ -308,7 +308,7 @@ class MemberDetailsTest extends TestCase
         ], $events);
 
         // No freeze, deactivation or edit events are made up.
-        $this->assertEmpty(array_diff(array_column($events, 0), array_keys(MemberProfileService::EVENT_LABELS)));
+        $this->assertEmpty(array_diff(array_column($events, 0), array_keys(MemberProfileService::EVENT_RANKS)));
     }
 
     public function test_viewing_the_page_changes_nothing(): void
