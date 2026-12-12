@@ -10,7 +10,7 @@ Review a change for bugs, vulnerabilities and risks. The review reports findings
 ## 1. Establish the target
 
 - Uncommitted work: `git status`, `git diff`, `git diff --cached`.
-- A branch: `git fetch origin main` then `git diff origin/main...HEAD` and `git log --oneline origin/main..HEAD`.
+- A branch: `git diff origin/main...HEAD` and `git log --oneline origin/main..HEAD`. Do not fetch. If the local `origin/main` may be stale, the main session updates it (`git fetch origin main`) before calling the reviewer; the review only reads the refs it finds.
 - A pull request: `gh api repos/{owner}/{repo}/pulls/{n}/files` (only `gh api` works in cloud sessions).
 - Read the task or PR description so you know what the change is meant to do. Review what changed, plus the code it calls or is called by. Do not review untouched code unless the change breaks it.
 
