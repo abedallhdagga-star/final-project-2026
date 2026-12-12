@@ -105,10 +105,11 @@ class StaffController extends Controller
             'email.unique' => 'هذا البريد الإلكتروني مستخدم لحساب آخر.',
             'role.required' => 'يجب اختيار الدور.',
             'role.in' => 'الدور غير صالح.',
-            'password.required' => 'يجب إدخال كلمة المرور.',
-            'password.min' => 'يجب ألا تقل كلمة المرور عن '.StaffService::MIN_PASSWORD_LENGTH.' أحرف.',
-            'password.max' => 'كلمة المرور طويلة جداً.',
-            'password.confirmed' => 'تأكيد كلمة المرور غير مطابق.',
+            // Shared with the change-password page (phase E-4 translates these four).
+            'password.required' => __('auth.password.required'),
+            'password.min' => __('auth.password.min', ['min' => StaffService::MIN_PASSWORD_LENGTH]),
+            'password.max' => __('auth.password.max'),
+            'password.confirmed' => __('auth.password.confirmed'),
         ];
     }
 }

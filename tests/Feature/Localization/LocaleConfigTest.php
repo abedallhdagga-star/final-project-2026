@@ -4,7 +4,6 @@ namespace Tests\Feature\Localization;
 
 use App\Support\Locale;
 use Illuminate\Support\Env;
-use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -88,24 +87,24 @@ class LocaleConfigTest extends TestCase
     }
 
     /**
-     * Until phase E-4 adds Arabic validation messages, the Arabic interface
-     * shows Laravel's default messages exactly as it did when the default
-     * locale was English, never a raw key such as "validation.max.string".
+     * Phase E-4: Laravel's default validation messages and field names are
+     * in Arabic for the Arabic interface and in English for the English one,
+     * never a raw key such as "validation.max.string".
      */
-    #[DataProvider('locales')]
-    public function test_default_validation_messages_are_unchanged(string $locale): void
+    public function test_default_validation_messages_follow_the_language(): void
     {
-        app()->setLocale($locale);
+        $data = ['phone' => str_repeat('1', 31), 'status' => 'x'];
+        $rules = ['phone' => 'max:30', 'status' => 'in:a'];
 
-        $errors = validator(['phone' => str_repeat('1', 31), 'status' => 'x'], ['phone' => 'max:30', 'status' => 'in:a'])->errors();
+        app()->setLocale('ar');
+        $errors = validator($data, $rules)->errors();
+        $this->assertSame('يجب ألا يزيد طول حقل الجوال على 30 حرفاً.', $errors->first('phone'));
+        $this->assertSame('قيمة الحالة المحددة غير صالحة.', $errors->first('status'));
 
+        app()->setLocale('en');
+        $errors = validator($data, $rules)->errors();
         $this->assertSame('The phone field must not be greater than 30 characters.', $errors->first('phone'));
         $this->assertSame('The selected status is invalid.', $errors->first('status'));
-    }
-
-    public static function locales(): array
-    {
-        return [['ar'], ['en']];
     }
 
     /**

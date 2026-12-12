@@ -1,5 +1,5 @@
 @extends('errors.layout')
 
 @section('code', '403')
-@section('title', 'غير مصرح')
-@section('message', 'ليست لديك صلاحية لتنفيذ هذا الإجراء. تواصل مع مدير النظام إذا كنت تحتاجها.')
+@section('title', __('errors.403.title'))
+@section('message', __('errors.403.message'))

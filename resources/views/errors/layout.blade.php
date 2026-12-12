@@ -19,7 +19,7 @@
         <p class="code">@yield('code')</p>
         <h2>@yield('title')</h2>
         <p>@yield('message')</p>
-        <a href="{{ url('/') }}">العودة إلى لوحة التحكم</a>
+        <a href="{{ url('/') }}">{{ __('errors.back_to_dashboard') }}</a>
     </div>
 </body>
 </html>

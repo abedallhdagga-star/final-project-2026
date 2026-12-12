@@ -469,7 +469,7 @@ class PlanManagementTest extends TestCase
 
             $this->followRedirects($response)
                 ->assertOk()
-                ->assertSee(UnexpectedErrorHandling::MESSAGE)
+                ->assertSee(UnexpectedErrorHandling::message())
                 ->assertDontSee('SQLSTATE')
                 ->assertDontSee('secret_tbl');
         }

@@ -6,11 +6,11 @@
         $last = $paginator->lastPage();
         $window = range(max(1, $current - 2), min($last, $current + 2));
     @endphp
-    <nav class="pagination" aria-label="التنقل بين الصفحات">
+    <nav class="pagination" aria-label="{{ __('common.pagination.label') }}">
         @if($paginator->onFirstPage())
-            <span class="disabled">السابق</span>
+            <span class="disabled">{{ __('common.pagination.previous') }}</span>
         @else
-            <a href="{{ $paginator->previousPageUrl() }}" rel="prev">السابق</a>
+            <a href="{{ $paginator->previousPageUrl() }}" rel="prev">{{ __('common.pagination.previous') }}</a>
         @endif
 
         <span class="pages">
@@ -34,11 +34,11 @@
         </span>
 
         @if($paginator->hasMorePages())
-            <a href="{{ $paginator->nextPageUrl() }}" rel="next">التالي</a>
+            <a href="{{ $paginator->nextPageUrl() }}" rel="next">{{ __('common.pagination.next') }}</a>
         @else
-            <span class="disabled">التالي</span>
+            <span class="disabled">{{ __('common.pagination.next') }}</span>
         @endif
 
-        <span class="summary">صفحة {{ $current }} من {{ $last }} ({{ $paginator->total() }} سجل)</span>
+        <span class="summary">{{ __('common.pagination.summary', ['current' => $current, 'last' => $last, 'total' => $paginator->total()]) }}</span>
     </nav>
 @endif

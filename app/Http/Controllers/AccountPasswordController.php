@@ -29,8 +29,8 @@ class AccountPasswordController extends Controller
             'current_password' => ['required', 'string', 'max:255'],
             ...StaffController::passwordRules(),
         ], [
-            'current_password.required' => 'يجب إدخال كلمة المرور الحالية.',
-            'current_password.max' => 'كلمة المرور الحالية غير صحيحة.',
+            'current_password.required' => __('auth.password.current_required'),
+            'current_password.max' => __('auth.password.current_wrong'),
             ...StaffController::messages(),
         ]);
 
@@ -47,6 +47,6 @@ class AccountPasswordController extends Controller
         $request->session()->regenerateToken();
 
         return redirect()->route('dashboard')
-            ->with('success', 'تم تغيير كلمة المرور، وأُنهيت جلساتك على الأجهزة الأخرى.');
+            ->with('success', __('auth.password.changed'));
     }
 }

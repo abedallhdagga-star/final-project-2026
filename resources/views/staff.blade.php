@@ -21,12 +21,12 @@
         <h2>الموظفون</h2>
         <div class="user-box">
             <span><bdi>{{ auth()->user()->name }}</bdi></span>
-            <span class="badge">{{ auth()->user()->roleLabel() }}</span>
-            <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
+            <span class="badge">{{ __('common.roles.'.auth()->user()->role) }}</span>
+            <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">{{ __('common.nav.dashboard') }}</a>
             @include('partials.locale-switch')
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
                 @csrf
-                <button class="btn-plain" type="submit">تسجيل الخروج</button>
+                <button class="btn-plain" type="submit">{{ __('common.nav.logout') }}</button>
             </form>
         </div>
     </div>

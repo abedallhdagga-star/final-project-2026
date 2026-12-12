@@ -1,5 +1,5 @@
 @extends('errors.layout')
 
 @section('code', '503')
-@section('title', 'الخدمة غير متاحة مؤقتاً')
-@section('message', 'النظام قيد الصيانة حالياً. حاول مرة أخرى بعد قليل.')
+@section('title', __('errors.503.title'))
+@section('message', __('errors.503.message'))

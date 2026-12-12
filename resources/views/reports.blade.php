@@ -35,13 +35,13 @@
         <h2>التقارير المالية</h2>
         <div class="user-box">
             <span><bdi>{{ auth()->user()->name }}</bdi></span>
-            <span class="badge">{{ auth()->user()->roleLabel() }}</span>
-            <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
+            <span class="badge">{{ __('common.roles.'.auth()->user()->role) }}</span>
+            <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">{{ __('common.nav.dashboard') }}</a>
             @can('manage-staff')
-                <a class="btn-plain topbar-link" href="{{ route('staff.index') }}">الموظفون</a>
+                <a class="btn-plain topbar-link" href="{{ route('staff.index') }}">{{ __('common.nav.staff') }}</a>
             @endcan
             @can('manage-discounts')
-                <a class="btn-plain topbar-link" href="{{ route('discounts.index') }}">الخصومات</a>
+                <a class="btn-plain topbar-link" href="{{ route('discounts.index') }}">{{ __('common.nav.discounts') }}</a>
             @endcan
             @can('close-own-cash')
                 <a class="btn-plain topbar-link" href="{{ route('cash-closing.own') }}">{{ __('common.nav.my_cash_closing') }}</a>
@@ -49,11 +49,11 @@
             @can('view-cash-closings')
                 <a class="btn-plain topbar-link" href="{{ route('cash-closings.index') }}">{{ __('common.nav.cash_closings_log') }}</a>
             @endcan
-            <a class="btn-plain topbar-link" href="{{ route('account.password.edit') }}">كلمة المرور</a>
+            <a class="btn-plain topbar-link" href="{{ route('account.password.edit') }}">{{ __('common.nav.password') }}</a>
             @include('partials.locale-switch')
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
                 @csrf
-                <button class="btn-plain" type="submit">تسجيل الخروج</button>
+                <button class="btn-plain" type="submit">{{ __('common.nav.logout') }}</button>
             </form>
         </div>
     </div>

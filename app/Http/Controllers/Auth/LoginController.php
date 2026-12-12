@@ -36,7 +36,7 @@ class LoginController extends Controller
             $seconds = RateLimiter::availableIn($throttleKey);
 
             throw ValidationException::withMessages([
-                'email' => "محاولات دخول كثيرة. حاول مرة أخرى بعد {$seconds} ثانية.",
+                'email' => __('auth.login.throttled', ['seconds' => $seconds]),
             ]);
         }
 
@@ -55,8 +55,8 @@ class LoginController extends Controller
             // Same message whether the email exists or not.
             throw ValidationException::withMessages([
                 'email' => $inactive
-                    ? 'تم تعطيل هذا الحساب. تواصل مع المدير.'
-                    : 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+                    ? __('auth.login.deactivated')
+                    : __('auth.login.failed'),
             ]);
         }
 

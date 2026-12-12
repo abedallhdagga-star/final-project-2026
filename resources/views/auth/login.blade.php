@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>تسجيل الدخول - إدارة الاشتراكات</title>
+    <title>{{ __('auth.login.title') }}</title>
     <meta name="color-scheme" content="light">
     <style>
         body { font-family: Tahoma, Arial, sans-serif; margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #fbfcfe; color: #1e293b; line-height: 1.6; padding: 16px; box-sizing: border-box; }
@@ -25,7 +25,7 @@
 <body>
     <div class="card">
         @include('partials.locale-switch', ['class' => 'locale-switch'])
-        <h2>تسجيل دخول الموظفين</h2>
+        <h2>{{ __('auth.login.heading') }}</h2>
 
         @if($errors->any())
             <div class="alert-error">
@@ -37,17 +37,17 @@
 
         <form method="POST" action="{{ route('login.store') }}">
             @csrf
-            <label for="email">البريد الإلكتروني</label>
+            <label for="email">{{ __('auth.login.email') }}</label>
             <input id="email" type="email" name="email" value="{{ old('email') }}" required autofocus autocomplete="username">
 
-            <label for="password">كلمة المرور</label>
+            <label for="password">{{ __('auth.login.password') }}</label>
             <input id="password" type="password" name="password" required autocomplete="current-password">
 
             <label class="remember">
-                <input type="checkbox" name="remember" value="1"> تذكرني
+                <input type="checkbox" name="remember" value="1"> {{ __('auth.login.remember') }}
             </label>
 
-            <button type="submit">دخول</button>
+            <button type="submit">{{ __('auth.login.submit') }}</button>
         </form>
     </div>
 </body>

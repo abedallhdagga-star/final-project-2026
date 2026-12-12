@@ -146,10 +146,10 @@ class StaffService
             $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
 
             if (! Hash::check($currentPassword, $locked->password)) {
-                throw new BusinessRuleException('كلمة المرور الحالية غير صحيحة.');
+                throw new BusinessRuleException(__('auth.password.current_wrong'));
             }
             if (Hash::check($newPassword, $locked->password)) {
-                throw new BusinessRuleException('يجب أن تختلف كلمة المرور الجديدة عن الحالية.');
+                throw new BusinessRuleException(__('auth.password.same_as_current'));
             }
 
             $locked->password = $newPassword;
