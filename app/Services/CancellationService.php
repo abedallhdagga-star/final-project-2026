@@ -38,9 +38,9 @@ class CancellationService
 
             match ($locked->status) {
                 'unpaid' => null,
-                'paid' => throw new BusinessRuleException('لا يمكن إلغاء فاتورة مدفوعة.'),
-                'cancelled' => throw new BusinessRuleException('هذه الفاتورة ملغاة بالفعل.'),
-                default => throw new BusinessRuleException('لا يمكن إلغاء هذه الفاتورة.'),
+                'paid' => throw new BusinessRuleException(__('payments.errors.cancel_paid')),
+                'cancelled' => throw new BusinessRuleException(__('payments.errors.already_cancelled')),
+                default => throw new BusinessRuleException(__('payments.errors.cannot_cancel')),
             };
 
             $now = Carbon::now();
@@ -77,9 +77,9 @@ class CancellationService
 
             match ($locked->status) {
                 'active', 'frozen', 'pending' => null,
-                'cancelled' => throw new BusinessRuleException('هذا الاشتراك ملغى بالفعل.'),
-                'expired' => throw new BusinessRuleException('لا يمكن إلغاء اشتراك منتهٍ.'),
-                default => throw new BusinessRuleException('لا يمكن إلغاء هذا الاشتراك.'),
+                'cancelled' => throw new BusinessRuleException(__('subscriptions.errors.already_cancelled')),
+                'expired' => throw new BusinessRuleException(__('subscriptions.errors.cancel_expired')),
+                default => throw new BusinessRuleException(__('subscriptions.errors.cancel_not_allowed')),
             };
 
             $now = Carbon::now();

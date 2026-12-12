@@ -12,6 +12,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 
 /**
  * The member details page (read only: nothing here writes). Every list is
@@ -45,14 +46,13 @@ class MemberProfileService
         'refund' => 6,
     ];
 
-    public const EVENT_LABELS = [
-        'subscription_created' => 'إنشاء اشتراك',
-        'invoice_issued' => 'إصدار فاتورة',
-        'invoice_paid' => 'سداد فاتورة',
-        'invoice_cancelled' => 'إلغاء فاتورة',
-        'subscription_cancelled' => 'إلغاء اشتراك',
-        'refund' => 'استرداد',
-    ];
+    /** The label of a timeline event type in the current language. */
+    public static function eventLabel(string $event): string
+    {
+        $key = 'members.events.'.$event;
+
+        return array_key_exists($event, self::EVENT_RANKS) && Lang::has($key) ? __($key) : $event;
+    }
 
     /**
      * @return array{current: Subscription|null, remaining_days: int|null, unpaid_count: int, unpaid_cents: int, paid_count: int, paid_cents: int, refunded_cents: int|null}

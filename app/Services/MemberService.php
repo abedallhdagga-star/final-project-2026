@@ -41,7 +41,7 @@ class MemberService
     public function setStatus(Member $member, string $status): Member
     {
         if (! in_array($status, [Member::STATUS_ACTIVE, Member::STATUS_INACTIVE], true)) {
-            throw new BusinessRuleException('حالة المشترك غير صالحة.');
+            throw new BusinessRuleException(__('members.errors.invalid_status'));
         }
 
         return DB::transaction(function () use ($member, $status) {
@@ -49,7 +49,7 @@ class MemberService
 
             if ($locked->status === $status) {
                 throw new BusinessRuleException(
-                    $status === Member::STATUS_ACTIVE ? 'هذا المشترك مفعّل بالفعل.' : 'هذا المشترك معطّل بالفعل.'
+                    __($status === Member::STATUS_ACTIVE ? 'members.errors.already_active' : 'members.errors.already_inactive')
                 );
             }
 
@@ -77,13 +77,13 @@ class MemberService
 
             if ($locked->subscriptions()->whereIn('status', ['active', 'frozen', 'pending'])->exists()) {
                 throw new BusinessRuleException(
-                    'لا يمكن حذف مشترك لديه اشتراك نشط أو مجمد أو بانتظار الدفع. يمكنك تعطيله بدلاً من ذلك.'
+                    __('members.errors.delete_has_subscription')
                 );
             }
 
             if ($locked->hasUnpaidDues()) {
                 throw new BusinessRuleException(
-                    'لا يمكن حذف مشترك لديه مستحقات غير مسددة بقيمة: '.$locked->unpaidAmount()
+                    __('members.errors.delete_has_dues', ['amount' => $locked->unpaidAmount()])
                 );
             }
 
@@ -96,7 +96,7 @@ class MemberService
         $locked = $this->lockMember($member->id);
 
         if ($locked->trashed()) {
-            throw new BusinessRuleException('هذا المشترك محذوف.');
+            throw new BusinessRuleException(__('members.errors.deleted'));
         }
 
         return $locked;

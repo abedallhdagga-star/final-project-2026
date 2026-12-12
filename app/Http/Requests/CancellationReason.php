@@ -16,9 +16,9 @@ final class CancellationReason
         return [
             ['reason' => ['required', 'string', 'max:500']],
             [
-                'reason.required' => 'يجب كتابة سبب الإلغاء.',
-                'reason.string' => 'سبب الإلغاء غير صالح.',
-                'reason.max' => 'يجب ألا يتجاوز سبب الإلغاء 500 حرف.',
+                'reason.required' => __('payments.validation.cancel_reason_required'),
+                'reason.string' => __('payments.validation.cancel_reason_string'),
+                'reason.max' => __('payments.validation.cancel_reason_max'),
             ],
         ];
     }

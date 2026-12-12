@@ -54,7 +54,7 @@ class SubscriptionController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم إنشاء الاشتراك بنجاح.'.$this->discountSummary($snapshot));
+            ->with('success', $this->withDiscount('subscriptions.flash.created', $snapshot));
     }
 
     public function renew(Request $request, Subscription $subscription): RedirectResponse
@@ -75,7 +75,7 @@ class SubscriptionController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم إنشاء فاتورة التجديد. سيتجدد الاشتراك تلقائياً فور تسجيل السداد.'.$this->discountSummary($invoice->discount));
+            ->with('success', $this->withDiscount('subscriptions.flash.renewal_issued', $invoice->discount));
     }
 
     /**
@@ -102,21 +102,27 @@ class SubscriptionController extends Controller
         }
     }
 
-    /** What was applied, from the snapshot: the price, the discount and the net. */
-    private function discountSummary(?PaymentDiscount $snapshot): string
+    /**
+     * The success message, with what was applied when there is a discount
+     * snapshot: the price, the discount and the net ("{$key}_with_discount").
+     */
+    private function withDiscount(string $key, ?PaymentDiscount $snapshot): string
     {
         if ($snapshot === null) {
-            return '';
+            return __($key);
         }
 
         $value = $snapshot->type === 'percent'
             ? Percent::format((int) $snapshot->percent_bp).'%'
             : Money::display(Money::parseCents((string) $snapshot->fixed_amount));
 
-        return ' طُبّق الخصم «'.$snapshot->name.'» ('.$value.'): السعر '
-            .Money::display(Money::parseCents((string) $snapshot->list_amount))
-            .'، الخصم '.Money::display(Money::parseCents((string) $snapshot->discount_amount))
-            .'، الصافي '.Money::display(Money::parseCents((string) $snapshot->net_amount)).'.';
+        return __($key.'_with_discount', [
+            'name' => $snapshot->name,
+            'value' => $value,
+            'price' => Money::display(Money::parseCents((string) $snapshot->list_amount)),
+            'discount' => Money::display(Money::parseCents((string) $snapshot->discount_amount)),
+            'net' => Money::display(Money::parseCents((string) $snapshot->net_amount)),
+        ]);
     }
 
     public function freeze(Subscription $subscription): RedirectResponse
@@ -125,7 +131,7 @@ class SubscriptionController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم تجميد الاشتراك مؤقتاً.');
+            ->with('success', __('subscriptions.flash.frozen'));
     }
 
     public function unfreeze(Subscription $subscription): RedirectResponse
@@ -134,7 +140,7 @@ class SubscriptionController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم فك التجميد وتعويض أيام التجميد في تاريخ الانتهاء.');
+            ->with('success', __('subscriptions.flash.unfrozen'));
     }
 
     /**
@@ -149,6 +155,6 @@ class SubscriptionController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم إلغاء الاشتراك. لم تتغير الدفعات المسددة ولم يُنشأ أي استرداد.');
+            ->with('success', __('subscriptions.flash.cancelled'));
     }
 }

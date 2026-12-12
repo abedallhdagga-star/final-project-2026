@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Lang;
 use LogicException;
 
 class Subscription extends Model
@@ -15,14 +16,16 @@ class Subscription extends Model
     /** @use HasFactory<SubscriptionFactory> */
     use HasFactory, PreventsDeletion;
 
-    /** Arabic labels for the status values (the stored values stay English). */
-    public const STATUS_LABELS = [
-        'pending' => 'بانتظار الدفع',
-        'active' => 'نشط',
-        'frozen' => 'مجمّد',
-        'expired' => 'منتهي',
-        'cancelled' => 'ملغى',
-    ];
+    /**
+     * The label of a status value in the current language (the stored
+     * values stay English); an unknown value is shown as it is.
+     */
+    public static function statusLabel(string $status): string
+    {
+        $key = 'subscriptions.status.'.$status;
+
+        return Lang::has($key) ? __($key) : $status;
+    }
 
     protected $fillable = [
         'member_id',

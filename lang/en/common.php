@@ -23,6 +23,16 @@ return [
         'cashier' => 'Cashier',
     ],
 
+    // Row action buttons shared by the dashboard tables.
+    'actions' => [
+        'actions' => 'Actions',
+        'edit' => 'Edit',
+        'save' => 'Save changes',
+        'activate' => 'Activate',
+        'deactivate' => 'Deactivate',
+        'delete' => 'Delete',
+    ],
+
     // partials/pagination.
     'pagination' => [
         'label' => 'Pagination',

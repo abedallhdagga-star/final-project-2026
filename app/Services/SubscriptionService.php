@@ -56,17 +56,17 @@ class SubscriptionService
                 // refuse inactive plans even if the form was stale or forged.
                 $plan = Plan::whereKey($plan->id)->sharedLock()->firstOrFail();
                 if (! $plan->is_active) {
-                    throw new BusinessRuleException('هذه الباقة معطّلة ولا يمكن الاشتراك فيها.');
+                    throw new BusinessRuleException(__('subscriptions.errors.plan_inactive'));
                 }
 
                 if ($lockedMember->hasUnpaidDues()) {
                     throw new BusinessRuleException(
-                        'لا يمكن إنشاء اشتراك جديد لوجود مستحقات مالية سابقة بقيمة: '.$lockedMember->unpaidAmount()
+                        __('subscriptions.errors.create_has_dues', ['amount' => $lockedMember->unpaidAmount()])
                     );
                 }
 
                 if ($payNow && ! $paymentMethod) {
-                    throw new BusinessRuleException('يجب تحديد وسيلة الدفع عند اختيار الدفع الفوري.');
+                    throw new BusinessRuleException(__('subscriptions.errors.method_required'));
                 }
 
                 $discount = $this->discountFor($discountId, $plan);
@@ -93,6 +93,8 @@ class SubscriptionService
                     'status' => $payNow ? 'paid' : 'unpaid',
                     'payment_method' => $payNow ? $paymentMethod : null,
                     'paid_at' => $payNow ? now() : null,
+                    // Stored data (printed as is on receipts), so it is not
+                    // translated: it stays the same whatever the staff's language.
                     'notes' => 'رسوم اشتراك: '.$plan->name,
                     'idempotency_key' => $idempotencyKey,
                     'duration_days' => $plan->duration_days,
@@ -148,12 +150,12 @@ class SubscriptionService
 
                 if ($member->hasUnpaidDues()) {
                     throw new BusinessRuleException(
-                        'لا يمكن تجديد الاشتراك لوجود مستحقات سابقة غير مسددة بقيمة: '.$member->unpaidAmount()
+                        __('subscriptions.errors.renew_has_dues', ['amount' => $member->unpaidAmount()])
                     );
                 }
 
                 if (in_array($lockedSub->status, ['frozen', 'cancelled'])) {
-                    throw new BusinessRuleException('لا يمكن طلب تجديد لاشتراك مجمد أو ملغى.');
+                    throw new BusinessRuleException(__('subscriptions.errors.renew_not_allowed'));
                 }
 
                 $discount = $this->discountFor($discountId, $lockedSub->plan);
@@ -195,9 +197,9 @@ class SubscriptionService
 
             match ($lockedPayment->status) {
                 'unpaid' => null,
-                'paid' => throw new BusinessRuleException('هذه الدفعة مسددة بالفعل.'),
-                'cancelled' => throw new BusinessRuleException('هذه الفاتورة ملغاة ولا يمكن تسديدها.'),
-                default => throw new BusinessRuleException('لا يمكن تسديد هذه الفاتورة.'),
+                'paid' => throw new BusinessRuleException(__('payments.errors.already_paid')),
+                'cancelled' => throw new BusinessRuleException(__('payments.errors.cancelled_cannot_pay')),
+                default => throw new BusinessRuleException(__('payments.errors.cannot_pay')),
             };
 
             $lockedPayment->fill([
@@ -257,11 +259,11 @@ class SubscriptionService
                 ->firstOrFail();
 
             if ($lockedSub->status !== 'active') {
-                throw new BusinessRuleException('يمكن تجميد الاشتراكات النشطة فقط.');
+                throw new BusinessRuleException(__('subscriptions.errors.freeze_active_only'));
             }
 
             if ($lockedSub->frozen_days_used >= $lockedSub->plan->max_freeze_days) {
-                throw new BusinessRuleException('تم استنفاذ الحد الأقصى لأيام التجميد المسموحة في هذه الباقة.');
+                throw new BusinessRuleException(__('subscriptions.errors.freeze_limit'));
             }
 
             $lockedSub->update([
@@ -282,7 +284,7 @@ class SubscriptionService
                 ->firstOrFail();
 
             if ($lockedSub->status !== 'frozen' || ! $lockedSub->frozen_at) {
-                throw new BusinessRuleException('هذا الاشتراك ليس في حالة تجميد حالياً.');
+                throw new BusinessRuleException(__('subscriptions.errors.not_frozen'));
             }
 
             $frozenDays = max(0, $lockedSub->frozen_at->diffInDays(BusinessDay::today()));
@@ -360,20 +362,20 @@ class SubscriptionService
 
         $discount = Discount::whereKey($discountId)->sharedLock()->first();
         if ($discount === null) {
-            throw new BusinessRuleException('الخصم المحدد غير موجود.');
+            throw new BusinessRuleException(__('subscriptions.errors.discount_missing'));
         }
 
         if (! $discount->is_active) {
-            throw new BusinessRuleException('هذا الخصم معطّل.');
+            throw new BusinessRuleException(__('subscriptions.errors.discount_disabled'));
         }
 
         // Validity dates are local business dates, both inclusive.
         if ($discount->availability(BusinessDay::todayString()) !== 'available') {
-            throw new BusinessRuleException('هذا الخصم غير ساري اليوم.');
+            throw new BusinessRuleException(__('subscriptions.errors.discount_not_valid_today'));
         }
 
         if ($discount->plan_id !== null && (int) $discount->plan_id !== (int) $plan->id) {
-            throw new BusinessRuleException('هذا الخصم لا ينطبق على هذه الباقة.');
+            throw new BusinessRuleException(__('subscriptions.errors.discount_other_plan'));
         }
 
         return $discount;
@@ -427,11 +429,11 @@ class SubscriptionService
     private function ensureMemberCanSubscribe(Member $member): void
     {
         if ($member->trashed()) {
-            throw new BusinessRuleException('هذا المشترك محذوف.');
+            throw new BusinessRuleException(__('members.errors.deleted'));
         }
 
         if (! $member->isActive()) {
-            throw new BusinessRuleException('هذا المشترك معطّل. يجب تفعيله قبل إنشاء اشتراك أو تجديده.');
+            throw new BusinessRuleException(__('members.errors.inactive'));
         }
     }
 
@@ -442,7 +444,7 @@ class SubscriptionService
     private function ensureNoDuplicateRequest(?string $idempotencyKey): void
     {
         if ($idempotencyKey !== null && Payment::where('idempotency_key', $idempotencyKey)->exists()) {
-            throw new BusinessRuleException('تمت معالجة هذا الطلب مسبقاً.');
+            throw new BusinessRuleException(__('payments.errors.already_processed'));
         }
     }
 
@@ -462,7 +464,7 @@ class SubscriptionService
             return $callback();
         } catch (UniqueConstraintViolationException $e) {
             if ($idempotencyKey !== null && Payment::where('idempotency_key', $idempotencyKey)->exists()) {
-                throw new BusinessRuleException('تمت معالجة هذا الطلب مسبقاً.');
+                throw new BusinessRuleException(__('payments.errors.already_processed'));
             }
 
             throw $e;

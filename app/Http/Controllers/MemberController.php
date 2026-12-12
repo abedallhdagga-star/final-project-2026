@@ -32,10 +32,10 @@ class MemberController extends Controller
             'status' => ['nullable', Rule::in(MemberSearchService::STATUS_FILTERS)],
             'deleted' => ['nullable', Rule::in(['0', '1'])],
         ], [
-            'q.max' => 'نص البحث طويل جداً، الحد الأقصى '.MemberSearch::MAX_LENGTH.' حرف.',
-            'q.string' => 'نص البحث غير صالح.',
-            'status.in' => 'فلتر الحالة غير صالح.',
-            'deleted.in' => 'خيار عرض المحذوفين غير صالح.',
+            'q.max' => __('members.search.too_long', ['max' => MemberSearch::MAX_LENGTH]),
+            'q.string' => __('members.search.invalid_text'),
+            'status.in' => __('members.search.invalid_status'),
+            'deleted.in' => __('members.search.invalid_deleted'),
         ]);
 
         $withDeleted = $request->query('deleted') === '1';
@@ -97,7 +97,7 @@ class MemberController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم إضافة المشترك بنجاح.');
+            ->with('success', __('members.flash.created'));
     }
 
     public function update(Request $request, Member $member): RedirectResponse
@@ -114,7 +114,7 @@ class MemberController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم تحديث بيانات المشترك.');
+            ->with('success', __('members.flash.updated'));
     }
 
     public function updateStatus(Request $request, Member $member): RedirectResponse
@@ -128,8 +128,8 @@ class MemberController extends Controller
         return redirect()
             ->route('dashboard')
             ->with('success', $validated['status'] === Member::STATUS_ACTIVE
-                ? 'تم تفعيل المشترك.'
-                : 'تم تعطيل المشترك. لن يمكن إنشاء اشتراكات أو تجديدات له حتى يُفعّل.');
+                ? __('members.flash.activated')
+                : __('members.flash.deactivated'));
     }
 
     public function destroy(Member $member): RedirectResponse
@@ -138,6 +138,6 @@ class MemberController extends Controller
 
         return redirect()
             ->route('dashboard')
-            ->with('success', 'تم حذف المشترك.');
+            ->with('success', __('members.flash.deleted'));
     }
 }

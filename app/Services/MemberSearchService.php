@@ -71,7 +71,7 @@ class MemberSearchService
     /** Status labels for the latest subscription column. */
     public static function subscriptionStatusLabel(?string $status): string
     {
-        return $status === null ? 'لا يوجد اشتراك' : (Subscription::STATUS_LABELS[$status] ?? $status);
+        return $status === null ? __('members.search.no_subscription') : Subscription::statusLabel($status);
     }
 
     private function applyText(Builder $query, MemberSearch $search): void

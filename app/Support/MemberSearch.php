@@ -51,7 +51,7 @@ final class MemberSearch
         }
 
         if (mb_strlen($text, 'UTF-8') > self::MAX_LENGTH) {
-            return self::invalid('نص البحث طويل جداً، الحد الأقصى '.self::MAX_LENGTH.' حرف.');
+            return self::invalid(__('members.search.too_long', ['max' => self::MAX_LENGTH]));
         }
 
         $digits = SearchText::normalizeDigits($text);
@@ -64,7 +64,7 @@ final class MemberSearch
         $phone = SearchText::normalizePhone($text);
         if ($phone !== '' && ctype_digit($phone)) {
             if (strlen($phone) < self::MIN_PHONE_DIGITS) {
-                return self::invalid('أدخل '.self::MIN_PHONE_DIGITS.' أرقام على الأقل للبحث بالجوال، أو اكتب رقم العضوية بالصيغة #123.');
+                return self::invalid(__('members.search.phone_too_short', ['digits' => self::MIN_PHONE_DIGITS]));
             }
 
             return new self(self::TYPE_PHONE, $phone, self::memberId($phone));
@@ -72,7 +72,7 @@ final class MemberSearch
 
         $name = SearchText::normalizeName($text);
         if (mb_strlen($name, 'UTF-8') < self::MIN_NAME_LENGTH) {
-            return self::invalid('أدخل حرفين على الأقل للبحث بالاسم.');
+            return self::invalid(__('members.search.name_too_short'));
         }
 
         return new self(self::TYPE_NAME, $name);

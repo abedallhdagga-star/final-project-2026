@@ -6,7 +6,7 @@ use App\Exceptions\BusinessRuleException;
 use App\Support\DiscountCalculator;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 /**
  * Discount amounts in whole cents, never through a float (phase 11-2).
