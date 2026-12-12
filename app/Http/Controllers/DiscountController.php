@@ -47,7 +47,7 @@ class DiscountController extends Controller
         $this->discountService->createDiscount($this->validateDiscount($request), $request->user());
 
         return redirect()->route('discounts.index')
-            ->with('success', 'تمت إضافة الخصم. يظهر عند إصدار الفواتير ما دام مفعّلاً وضمن تاريخه.');
+            ->with('success', __('discounts.flash.created'));
     }
 
     public function update(Request $request, Discount $discount): RedirectResponse
@@ -55,7 +55,7 @@ class DiscountController extends Controller
         $this->discountService->updateDiscount($discount, $this->validateDiscount($request), $request->user());
 
         return redirect()->route('discounts.index')
-            ->with('success', 'تم تحديث الخصم.');
+            ->with('success', __('discounts.flash.updated'));
     }
 
     public function updateStatus(Request $request, Discount $discount): RedirectResponse
@@ -63,15 +63,15 @@ class DiscountController extends Controller
         $validated = $request->validate([
             'is_active' => ['required', 'boolean'],
         ], [
-            'is_active.required' => 'حالة الخصم مطلوبة.',
-            'is_active.boolean' => 'حالة الخصم غير صالحة.',
+            'is_active.required' => __('discounts.validation.status_required'),
+            'is_active.boolean' => __('discounts.validation.status_boolean'),
         ]);
 
         $active = (bool) $validated['is_active'];
         $this->discountService->setActive($discount, $active, $request->user());
 
         return redirect()->route('discounts.index')
-            ->with('success', $active ? 'تم تفعيل الخصم.' : 'تم تعطيل الخصم.');
+            ->with('success', __($active ? 'discounts.flash.activated' : 'discounts.flash.deactivated'));
     }
 
     public function destroy(Discount $discount): RedirectResponse
@@ -79,7 +79,7 @@ class DiscountController extends Controller
         $this->discountService->deleteDiscount($discount);
 
         return redirect()->route('discounts.index')
-            ->with('success', 'تم حذف الخصم.');
+            ->with('success', __('discounts.flash.deleted'));
     }
 
     /**
@@ -99,31 +99,31 @@ class DiscountController extends Controller
             'valid_until' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:valid_from'],
             'notes' => ['nullable', 'string', 'max:500'],
         ], [
-            'name.required' => 'اسم الخصم مطلوب.',
-            'name.max' => 'اسم الخصم يجب ألا يزيد عن 100 حرف.',
-            'type.required' => 'نوع الخصم مطلوب.',
-            'type.in' => 'نوع الخصم غير صالح.',
-            'percent.required_if' => 'النسبة مطلوبة للخصم بالنسبة المئوية.',
-            'percent.prohibited_unless' => 'لا تُدخل نسبة لخصم بمبلغ ثابت.',
-            'percent.numeric' => 'النسبة يجب أن تكون رقماً.',
-            'percent.decimal' => 'النسبة يجب أن تحتوي على منزلتين عشريتين على الأكثر.',
-            'percent.regex' => 'النسبة يجب أن تُكتب بالأرقام فقط، مثل 10 أو 12.5.',
-            'percent.gt' => 'النسبة يجب أن تكون أكبر من صفر.',
-            'percent.lt' => 'النسبة يجب أن تكون أقل من 100%.',
-            'fixed_amount.required_if' => 'المبلغ مطلوب للخصم بمبلغ ثابت.',
-            'fixed_amount.prohibited_unless' => 'لا تُدخل مبلغاً لخصم بالنسبة المئوية.',
-            'fixed_amount.numeric' => 'المبلغ يجب أن يكون رقماً.',
-            'fixed_amount.decimal' => 'المبلغ يجب أن يحتوي على منزلتين عشريتين على الأكثر.',
-            'fixed_amount.regex' => 'المبلغ يجب أن يُكتب بالأرقام فقط، مثل 20 أو 20.50.',
-            'fixed_amount.gt' => 'المبلغ يجب أن يكون أكبر من صفر.',
-            'fixed_amount.max' => 'المبلغ يجب ألا يزيد عن 99,999,999.99.',
-            'plan_id.integer' => 'الباقة المحددة غير صالحة.',
-            'plan_id.exists' => 'الباقة المحددة غير موجودة.',
-            'valid_from.date_format' => 'تاريخ البداية يجب أن يكون بالصيغة YYYY-MM-DD.',
-            'valid_until.date_format' => 'تاريخ الانتهاء يجب أن يكون بالصيغة YYYY-MM-DD.',
-            'valid_until.after_or_equal' => 'تاريخ الانتهاء يجب أن يكون في يوم البداية أو بعده.',
-            'notes.max' => 'الملاحظات يجب ألا تزيد عن 500 حرف.',
-            'string' => 'القيمة المدخلة في هذا الحقل غير صالحة.',
+            'name.required' => __('discounts.validation.name_required'),
+            'name.max' => __('discounts.validation.name_max'),
+            'type.required' => __('discounts.validation.type_required'),
+            'type.in' => __('discounts.validation.type_in'),
+            'percent.required_if' => __('discounts.validation.percent_required'),
+            'percent.prohibited_unless' => __('discounts.validation.percent_prohibited'),
+            'percent.numeric' => __('discounts.validation.percent_numeric'),
+            'percent.decimal' => __('discounts.validation.percent_decimal'),
+            'percent.regex' => __('discounts.validation.percent_regex'),
+            'percent.gt' => __('discounts.validation.percent_gt'),
+            'percent.lt' => __('discounts.validation.percent_lt'),
+            'fixed_amount.required_if' => __('discounts.validation.fixed_required'),
+            'fixed_amount.prohibited_unless' => __('discounts.validation.fixed_prohibited'),
+            'fixed_amount.numeric' => __('discounts.validation.fixed_numeric'),
+            'fixed_amount.decimal' => __('discounts.validation.fixed_decimal'),
+            'fixed_amount.regex' => __('discounts.validation.fixed_regex'),
+            'fixed_amount.gt' => __('discounts.validation.fixed_gt'),
+            'fixed_amount.max' => __('discounts.validation.fixed_max'),
+            'plan_id.integer' => __('discounts.validation.plan_integer'),
+            'plan_id.exists' => __('discounts.validation.plan_exists'),
+            'valid_from.date_format' => __('discounts.validation.from_format'),
+            'valid_until.date_format' => __('discounts.validation.until_format'),
+            'valid_until.after_or_equal' => __('discounts.validation.until_after'),
+            'notes.max' => __('discounts.validation.notes_max'),
+            'string' => __('discounts.validation.string'),
         ]);
     }
 }

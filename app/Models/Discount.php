@@ -38,18 +38,18 @@ class Discount extends Model
     /** The columns a used discount can no longer change. */
     public const VALUE_COLUMNS = ['type', 'percent_bp', 'fixed_amount', 'plan_id'];
 
-    public const TYPE_LABELS = [
-        'percent' => 'نسبة مئوية',
-        'fixed' => 'مبلغ ثابت',
-    ];
+    /** Availability values on a given local business date. */
+    public const AVAILABILITIES = ['available', 'upcoming', 'expired', 'inactive'];
 
-    /** Availability on a given local business date. */
-    public const AVAILABILITY_LABELS = [
-        'available' => 'متاح اليوم',
-        'upcoming' => 'لم يبدأ',
-        'expired' => 'منتهٍ',
-        'inactive' => 'معطّل',
-    ];
+    /**
+     * The type labels in the current language, keyed by the stored value.
+     *
+     * @return array<string, string>
+     */
+    public static function typeLabels(): array
+    {
+        return array_combine(self::TYPES, array_map(fn ($type) => __('discounts.types.'.$type), self::TYPES));
+    }
 
     protected $fillable = [
         'name',
@@ -141,7 +141,7 @@ class Discount extends Model
 
     public function typeLabel(): string
     {
-        return self::TYPE_LABELS[$this->type] ?? $this->type;
+        return in_array($this->type, self::TYPES, true) ? __('discounts.types.'.$this->type) : (string) $this->type;
     }
 
     /** "12.5%" or "20.00 ₪ شيكل". */
@@ -170,6 +170,6 @@ class Discount extends Model
 
     public function availabilityLabel(string $today): string
     {
-        return self::AVAILABILITY_LABELS[$this->availability($today)];
+        return __('discounts.availability.'.$this->availability($today));
     }
 }

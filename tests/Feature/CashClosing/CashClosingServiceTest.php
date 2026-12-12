@@ -421,7 +421,7 @@ class CashClosingServiceTest extends TestCase
         $other = User::factory()->admin()->create();
         $closing = $this->close($this->admin);
 
-        $this->assertRefused(CashClosingService::SELF_APPROVAL_REFUSED, fn () => $this->service->approve($closing, $this->admin));
+        $this->assertRefused(CashClosingService::selfApprovalRefused(), fn () => $this->service->approve($closing, $this->admin));
         $this->assertSame([CashClosing::STATUS_SUBMITTED, null, null], [$closing->fresh()->status, $closing->fresh()->approved_by, $closing->fresh()->approved_at]);
 
         // The other active admin approves it, once.
@@ -458,7 +458,7 @@ class CashClosingServiceTest extends TestCase
         $this->travel(1)->days();
         $next = $this->close($this->admin, '2026-12-11');
         DB::table('users')->where('id', $other->id)->update(['is_active' => true]);
-        $this->assertRefused(CashClosingService::SELF_APPROVAL_REFUSED, fn () => $this->service->approve($next, $this->admin));
+        $this->assertRefused(CashClosingService::selfApprovalRefused(), fn () => $this->service->approve($next, $this->admin));
     }
 
     public function test_any_active_admin_approves_a_cashiers_closing_and_inactive_or_demoted_admins_cannot(): void

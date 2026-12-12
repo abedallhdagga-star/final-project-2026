@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>الخصومات</title>
+    <title>{{ __('discounts.title') }}</title>
     <meta name="color-scheme" content="light">
     <style>
         @include('partials.styles')
@@ -17,12 +17,20 @@
 </head>
 <body>
 @php
-    $typeOptions = \App\Models\Discount::TYPE_LABELS;
-    $planLabel = fn ($plan) => $plan->name.' - '.number_format((float) $plan->price, 2).($plan->is_active ? '' : ' (معطّلة)');
+    $typeOptions = \App\Models\Discount::typeLabels();
+    $planLabel = fn ($plan) => __($plan->is_active ? 'discounts.form.plan_option' : 'discounts.form.plan_option_inactive', ['name' => $plan->name, 'price' => number_format((float) $plan->price, 2)]);
+    $currency = \App\Support\Currency::label();
+    // A recorded name isolated with <bdi>; a translated line whose values may
+    // hold one: every value is escaped here (or is already safe HTML).
+    $bdi = fn (string $name) => new \Illuminate\Support\HtmlString('<bdi>'.e($name).'</bdi>');
+    $line = fn (string $key, array $values) => new \Illuminate\Support\HtmlString(__($key, array_map(
+        fn ($value) => $value instanceof \Illuminate\Contracts\Support\Htmlable ? $value->toHtml() : e((string) $value),
+        $values
+    )));
 @endphp
 
     <div class="topbar">
-        <h2>الخصومات</h2>
+        <h2>{{ __('discounts.title') }}</h2>
         <div class="user-box">
             <span><bdi>{{ auth()->user()->name }}</bdi></span>
             <span class="badge">{{ __('common.roles.'.auth()->user()->role) }}</span>
@@ -48,44 +56,44 @@
     @endif
 
     <div class="note">
-        هذه قائمة الخصومات المعتمدة. يختار الموظف الخصم المتاح عند إنشاء اشتراك أو طلب تجديد، وتحتفظ كل فاتورة بنسخة ثابتة منه.
-        الخصم المستخدم في فواتير لا يتغير نوعه أو قيمته أو باقته ولا يُحذف، ويمكن تعديل اسمه وتواريخه وملاحظاته وتعطيله.
-        <strong>تنبيه: اسم الخصم يُطبع على إيصال العميل كما هو وقت إصدار الفاتورة، فاختر اسماً مناسباً للعميل.</strong> الملاحظات لا تظهر على الإيصال.
-        النسبة أقل من 100% بمنزلتين عشريتين على الأكثر، والمبلغ الثابت لباقة محددة يجب أن يكون أقل من سعرها.
-        التواريخ بتوقيت فلسطين وتشمل يومي البداية والانتهاء. لإيقاف خصم استخدم التعطيل.
+        {{ __('discounts.note.catalogue') }}
+        {{ __('discounts.note.used') }}
+        <strong>{{ __('discounts.note.receipt_warning') }}</strong> {{ __('discounts.note.receipt_notes') }}
+        {{ __('discounts.note.limits') }}
+        {{ __('discounts.note.dates') }}
     </div>
 
     <div class="grid">
         <div class="card">
-            <h3>إضافة خصم</h3>
+            <h3>{{ __('discounts.form.add_title') }}</h3>
             <form method="POST" action="{{ route('discounts.store') }}" class="form-row">
                 @csrf
-                <label for="new-name">اسم الخصم</label>
+                <label for="new-name">{{ __('discounts.form.name') }}</label>
                 <input id="new-name" type="text" name="name" dir="auto" value="{{ old('name') }}" required maxlength="100">
-                <label for="new-type">النوع</label>
+                <label for="new-type">{{ __('discounts.form.type') }}</label>
                 <select id="new-type" name="type" required>
                     @foreach($typeOptions as $value => $label)
                         <option value="{{ $value }}" @selected(old('type', 'percent') === $value)>{{ $label }}</option>
                     @endforeach
                 </select>
-                <label for="new-percent">النسبة % (للخصم بالنسبة المئوية)</label>
+                <label for="new-percent">{{ __('discounts.form.percent_new') }}</label>
                 <input id="new-percent" type="number" name="percent" value="{{ old('percent') }}" min="0.01" max="99.99" step="0.01" dir="ltr">
-                <label for="new-fixed">المبلغ {{ \App\Support\Currency::label() }} (للخصم بمبلغ ثابت)</label>
+                <label for="new-fixed">{{ __('discounts.form.fixed_new', ['currency' => $currency]) }}</label>
                 <input id="new-fixed" type="number" name="fixed_amount" value="{{ old('fixed_amount') }}" min="0.01" max="99999999.99" step="0.01" dir="ltr">
-                <label for="new-plan">الباقة</label>
+                <label for="new-plan">{{ __('discounts.form.plan') }}</label>
                 <select id="new-plan" name="plan_id">
-                    <option value="">كل الباقات</option>
+                    <option value="">{{ __('discounts.form.all_plans') }}</option>
                     @foreach($plans as $plan)
                         <option value="{{ $plan->id }}" @selected((string) old('plan_id') === (string) $plan->id)>{{ $planLabel($plan) }}</option>
                     @endforeach
                 </select>
-                <label for="new-from">من تاريخ (اختياري)</label>
+                <label for="new-from">{{ __('discounts.form.from_optional') }}</label>
                 <input id="new-from" type="date" name="valid_from" value="{{ old('valid_from') }}">
-                <label for="new-until">حتى تاريخ (اختياري)</label>
+                <label for="new-until">{{ __('discounts.form.until_optional') }}</label>
                 <input id="new-until" type="date" name="valid_until" value="{{ old('valid_until') }}" min="{{ $today }}">
-                <label for="new-notes">ملاحظات (اختياري)</label>
+                <label for="new-notes">{{ __('discounts.form.notes_optional') }}</label>
                 <textarea id="new-notes" name="notes" dir="auto" maxlength="500" rows="2">{{ old('notes') }}</textarea>
-                <button type="submit">إضافة الخصم</button>
+                <button type="submit">{{ __('discounts.form.add') }}</button>
             </form>
         </div>
     </div>
@@ -93,15 +101,15 @@
     <table>
         <thead>
             <tr>
-                <th>الرقم</th>
-                <th>الاسم</th>
-                <th>النوع</th>
-                <th>القيمة</th>
-                <th>الباقة</th>
-                <th>الصلاحية</th>
-                <th>الحالة اليوم</th>
-                <th>السجل</th>
-                <th>إجراءات</th>
+                <th>{{ __('discounts.table.number') }}</th>
+                <th>{{ __('discounts.table.name') }}</th>
+                <th>{{ __('discounts.table.type') }}</th>
+                <th>{{ __('discounts.table.value') }}</th>
+                <th>{{ __('discounts.table.plan') }}</th>
+                <th>{{ __('discounts.table.validity') }}</th>
+                <th>{{ __('discounts.table.status_today') }}</th>
+                <th>{{ __('discounts.table.log') }}</th>
+                <th>{{ __('discounts.table.actions') }}</th>
             </tr>
         </thead>
         <tbody>
@@ -111,7 +119,7 @@
                     <td>#{{ $discount->id }}</td>
                     <td>
                         <bdi>{{ $discount->name }}</bdi>
-                        @if($discount->is_used)<span class="badge">مستخدم</span>@endif
+                        @if($discount->is_used)<span class="badge">{{ __('discounts.table.used') }}</span>@endif
                         @if(filled($discount->notes))
                             <div class="audit-note"><bdi>{{ $discount->notes }}</bdi></div>
                         @endif
@@ -121,87 +129,87 @@
                     <td>
                         @if($discount->plan)
                             <bdi>{{ $discount->plan->name }}</bdi>
-                            @unless($discount->plan->is_active)<span class="badge">معطّلة</span>@endunless
+                            @unless($discount->plan->is_active)<span class="badge">{{ __('discounts.table.plan_inactive') }}</span>@endunless
                         @else
-                            كل الباقات
+                            {{ __('discounts.table.all_plans') }}
                         @endif
                     </td>
                     <td>
-                        من {{ $discount->valid_from?->format('Y-m-d') ?? 'مفتوح' }}<br>
-                        حتى {{ $discount->valid_until?->format('Y-m-d') ?? 'مفتوح' }}
+                        {{ __('discounts.table.from', ['date' => $discount->valid_from?->format('Y-m-d') ?? __('discounts.table.open')]) }}<br>
+                        {{ __('discounts.table.until', ['date' => $discount->valid_until?->format('Y-m-d') ?? __('discounts.table.open')]) }}
                     </td>
                     <td>
                         <span class="{{ $availability === 'available' ? 'status-on' : 'status-off' }}">{{ $discount->availabilityLabel($today) }}</span>
                     </td>
                     <td>
-                        <div class="audit-note">أنشأه @if($discount->createdBy)<bdi>{{ $discount->createdBy->name }}</bdi>@else{{ 'غير مسجّل' }}@endif في {{ \App\Support\BusinessDay::local($discount->created_at)->format('Y-m-d H:i') }}</div>
+                        <div class="audit-note">{{ $line('discounts.table.created', ['actor' => $discount->createdBy ? $bdi($discount->createdBy->name) : __('common.not_recorded'), 'date' => \App\Support\BusinessDay::local($discount->created_at)->format('Y-m-d H:i')]) }}</div>
                         @if($discount->updatedBy && $discount->updated_at && ! $discount->updated_at->equalTo($discount->created_at))
-                            <div class="audit-note">آخر تعديل: <bdi>{{ $discount->updatedBy->name }}</bdi> في {{ \App\Support\BusinessDay::local($discount->updated_at)->format('Y-m-d H:i') }}</div>
+                            <div class="audit-note">{{ $line('discounts.table.updated', ['actor' => $bdi($discount->updatedBy->name), 'date' => \App\Support\BusinessDay::local($discount->updated_at)->format('Y-m-d H:i')]) }}</div>
                         @endif
                     </td>
                     <td>
                         <details class="row-edit">
-                            <summary>تعديل</summary>
+                            <summary>{{ __('common.actions.edit') }}</summary>
                             <form method="POST" action="{{ route('discounts.update', $discount) }}" class="form-row">
                                 @csrf
                                 @method('PUT')
-                                <label>اسم الخصم</label>
+                                <label>{{ __('discounts.form.name') }}</label>
                                 <input type="text" name="name" dir="auto" value="{{ $discount->name }}" required maxlength="100">
                                 @if($discount->is_used)
                                     {{-- A used discount keeps its type, value and plan: the fields are shown
                                          disabled and the stored values are sent unchanged. --}}
-                                    <div class="audit-note">هذا الخصم مستخدم في فواتير: لا يمكن تغيير نوعه أو قيمته أو باقته.</div>
+                                    <div class="audit-note">{{ __('discounts.form.used_locked') }}</div>
                                     <input type="hidden" name="type" value="{{ $discount->type }}">
                                     <input type="hidden" name="percent" value="{{ $discount->type === 'percent' ? \App\Support\Percent::format((int) $discount->percent_bp) : '' }}">
                                     <input type="hidden" name="fixed_amount" value="{{ $discount->type === 'fixed' ? $discount->fixed_amount : '' }}">
                                     <input type="hidden" name="plan_id" value="{{ $discount->plan_id }}">
                                 @endif
-                                <label>النوع</label>
+                                <label>{{ __('discounts.form.type') }}</label>
                                 <select name="type" required @disabled($discount->is_used)>
                                     @foreach($typeOptions as $value => $label)
                                         <option value="{{ $value }}" @selected($discount->type === $value)>{{ $label }}</option>
                                     @endforeach
                                 </select>
-                                <label>النسبة %</label>
+                                <label>{{ __('discounts.form.percent') }}</label>
                                 <input type="number" name="percent" value="{{ $discount->type === 'percent' ? \App\Support\Percent::format((int) $discount->percent_bp) : '' }}" min="0.01" max="99.99" step="0.01" dir="ltr" @disabled($discount->is_used)>
-                                <label>المبلغ {{ \App\Support\Currency::label() }}</label>
+                                <label>{{ __('discounts.form.fixed', ['currency' => $currency]) }}</label>
                                 <input type="number" name="fixed_amount" value="{{ $discount->type === 'fixed' ? $discount->fixed_amount : '' }}" min="0.01" max="99999999.99" step="0.01" dir="ltr" @disabled($discount->is_used)>
-                                <label>الباقة</label>
+                                <label>{{ __('discounts.form.plan') }}</label>
                                 <select name="plan_id" @disabled($discount->is_used)>
-                                    <option value="">كل الباقات</option>
+                                    <option value="">{{ __('discounts.form.all_plans') }}</option>
                                     @foreach($plans as $plan)
                                         <option value="{{ $plan->id }}" @selected($discount->plan_id === $plan->id)>{{ $planLabel($plan) }}</option>
                                     @endforeach
                                 </select>
-                                <label>من تاريخ</label>
+                                <label>{{ __('discounts.form.from') }}</label>
                                 <input type="date" name="valid_from" value="{{ $discount->valid_from?->format('Y-m-d') }}">
-                                <label>حتى تاريخ</label>
+                                <label>{{ __('discounts.form.until') }}</label>
                                 <input type="date" name="valid_until" value="{{ $discount->valid_until?->format('Y-m-d') }}">
-                                <label>ملاحظات</label>
+                                <label>{{ __('discounts.form.notes') }}</label>
                                 <textarea name="notes" dir="auto" maxlength="500" rows="2">{{ $discount->notes }}</textarea>
-                                <button type="submit">حفظ</button>
+                                <button type="submit">{{ __('discounts.form.save') }}</button>
                             </form>
                         </details>
                         <form class="inline-form" method="POST" action="{{ route('discounts.status', $discount) }}">
                             @csrf
                             <input type="hidden" name="is_active" value="{{ $discount->is_active ? 0 : 1 }}">
                             @if($discount->is_active)
-                                <button class="btn-warn" type="submit">تعطيل</button>
+                                <button class="btn-warn" type="submit">{{ __('common.actions.deactivate') }}</button>
                             @else
-                                <button class="btn-success" type="submit">تفعيل</button>
+                                <button class="btn-success" type="submit">{{ __('common.actions.activate') }}</button>
                             @endif
                         </form>
                         @unless($discount->is_used)
                         <form class="inline-form" method="POST" action="{{ route('discounts.destroy', $discount) }}">
                             @csrf
                             @method('DELETE')
-                            <button class="btn-danger" type="submit" onclick="return confirm('حذف هذا الخصم نهائياً؟')">حذف</button>
+                            <button class="btn-danger" type="submit" onclick="return confirm(@js(__('discounts.table.delete_confirm')))">{{ __('common.actions.delete') }}</button>
                         </form>
                         @endunless
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="9">لا توجد خصومات بعد.</td></tr>
+                <tr><td colspan="9">{{ __('discounts.table.empty') }}</td></tr>
             @endforelse
         </tbody>
     </table>

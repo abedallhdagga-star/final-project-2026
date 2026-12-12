@@ -60,7 +60,7 @@ class User extends Authenticatable
 
     public function roleLabel(): string
     {
-        return $this->isAdmin() ? 'مدير' : 'كاشير';
+        return __($this->isAdmin() ? 'common.roles.admin' : 'common.roles.cashier');
     }
 
     /**

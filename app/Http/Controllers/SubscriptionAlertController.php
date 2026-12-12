@@ -22,9 +22,9 @@ class SubscriptionAlertController extends Controller
             'ending_page' => ['nullable', 'integer', 'min:1'],
             'ended_page' => ['nullable', 'integer', 'min:1'],
         ], [
-            'days.in' => 'مدة التنبيه غير صالحة. الخيارات المتاحة: 3 أو 7 أو 14 يوماً.',
-            'ending_page.*' => 'رقم الصفحة غير صالح.',
-            'ended_page.*' => 'رقم الصفحة غير صالح.',
+            'days.in' => __('alerts.validation.days_in'),
+            'ending_page.*' => __('alerts.validation.page'),
+            'ended_page.*' => __('alerts.validation.page'),
         ]);
 
         $errors = $validator->fails() ? $validator->errors()->all() : [];

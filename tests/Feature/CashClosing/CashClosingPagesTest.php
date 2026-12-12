@@ -169,7 +169,7 @@ class CashClosingPagesTest extends TestCase
         $this->actingAs($this->admin)->get(route('cash-closings.show', $closing))
             ->assertOk()->assertDontSee($approve, false)->assertSee('يجب أن يعتمده مدير آخر');
         $this->actingAs($this->admin)->from(route('cash-closings.show', $closing))->post(route('cash-closings.approve', $closing))
-            ->assertSessionHasErrors(['error' => CashClosingService::SELF_APPROVAL_REFUSED]);
+            ->assertSessionHasErrors(['error' => CashClosingService::selfApprovalRefused()]);
         $this->assertSame('submitted', $closing->fresh()->status);
 
         // The other admin sees the button and approves it.

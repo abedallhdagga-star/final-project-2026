@@ -412,7 +412,7 @@ class ConcurrentSubscriptionTest extends TestCase
             $label = "{$change} ".($commit ? 'committed' : 'rolled back');
             $result = $this->runWhileActorChangeIsUncommitted($a, $b, $change, 'approve-closing', $closings[$n]->id, (string) $a->id, $label, $commit);
 
-            $this->assertSame($commit ? ['ok', ''] : ['business', CashClosingService::SELF_APPROVAL_REFUSED], [$result['result'], $result['message']], $label);
+            $this->assertSame($commit ? ['ok', ''] : ['business', CashClosingService::selfApprovalRefused()], [$result['result'], $result['message']], $label);
             $this->assertSame($commit ? CashClosing::STATUS_APPROVED : CashClosing::STATUS_SUBMITTED, $closings[$n]->fresh()->status, $label);
 
             DB::table('users')->where('id', $b->id)->update(['is_active' => true, 'role' => User::ROLE_ADMIN]);
@@ -437,7 +437,7 @@ class ConcurrentSubscriptionTest extends TestCase
             $this->assertSame(0, count(array_filter($results, fn ($r) => $r['result'] === 'error')), $summary);
             foreach ($results as $i => $result) {
                 if ($i % 2 === 0 && $result['result'] === 'business') {
-                    $this->assertSame(CashClosingService::SELF_APPROVAL_REFUSED, $result['message'], $summary);
+                    $this->assertSame(CashClosingService::selfApprovalRefused(), $result['message'], $summary);
                 }
             }
 
