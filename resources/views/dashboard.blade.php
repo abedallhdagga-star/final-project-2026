@@ -372,7 +372,7 @@
                     <td>{{ $sub->starts_at?->toDateString() }}</td>
                     <td>{{ $sub->ends_at?->toDateString() }}</td>
                     <td>
-                        {{ $sub->status }}
+                        {{ \App\Models\Subscription::statusLabel($sub->status) }}
                         @if($sub->status === 'cancelled' && $sub->cancelled_at)
                             <div class="audit-note">{{ __('subscriptions.table.cancelled', ['date' => $sub->cancelled_at->format('Y-m-d H:i')]) }} <bdi>{{ $sub->cancelledBy?->name }}</bdi><br>{{ __('subscriptions.table.reason') }} <bdi>{{ $sub->cancellation_reason }}</bdi></div>
                         @endif
@@ -463,7 +463,7 @@
                     </td>
                     <td>
                         <span class="{{ $payment->status === 'paid' ? 'text-success' : 'text-danger' }}">
-                            {{ $payment->status }}
+                            {{ \App\Models\Payment::statusLabel($payment->status) }}
                         </span>
                         @if($payment->status === 'cancelled' && $payment->cancelled_at)
                             <div class="audit-note">{{ __('payments.table.cancelled', ['date' => $payment->cancelled_at->format('Y-m-d H:i')]) }} <bdi>{{ $payment->cancelledBy?->name }}</bdi><br>{{ __('payments.table.reason') }} <bdi>{{ $payment->cancellation_reason }}</bdi></div>

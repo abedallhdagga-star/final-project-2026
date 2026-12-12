@@ -204,6 +204,45 @@ class OperationsTranslationsTest extends TestCase
     }
 
     #[DataProvider('languages')]
+    public function test_the_dashboard_status_columns_show_labels_in_the_language(string $locale): void
+    {
+        $admin = $this->staff('admin', $locale);
+        $data = $this->englishData($admin);
+        $member = $data['member'];
+        $plan = $data['plan'];
+        Subscription::factory()->frozen()->create(['member_id' => $member->id, 'plan_id' => $plan->id]);
+        Subscription::factory()->expired()->create(['member_id' => $member->id, 'plan_id' => $plan->id]);
+        Subscription::factory()->cancelled()->create(['member_id' => $member->id, 'plan_id' => $plan->id]);
+        $cancelled = Payment::factory()->create(['member_id' => $member->id]);
+        $cancelled->forceFill(['status' => 'cancelled', 'cancelled_at' => now(), 'cancelled_by' => $admin->id, 'cancellation_reason' => 'Mistake'])->save();
+
+        $html = $this->actingAs($admin)->get(route('dashboard'))->assertOk()->getContent();
+
+        // Every subscription and invoice status, as a label in its own cell.
+        $labels = $locale === 'ar'
+            ? ['subscriptions' => ['نشط', 'بانتظار الدفع', 'مجمّد', 'منتهي', 'ملغى'], 'payments' => ['غير مدفوعة', 'مدفوعة', 'ملغاة']]
+            : ['subscriptions' => ['Active', 'Pending payment', 'Frozen', 'Expired', 'Cancelled'], 'payments' => ['Unpaid', 'Paid', 'Cancelled']];
+        foreach ($labels['subscriptions'] as $label) {
+            $this->assertMatchesRegularExpression('/<td>\s*'.preg_quote(e($label), '/').'\s*(<div|<\/td>)/u', $html, $label);
+        }
+        foreach ($labels['payments'] as $label) {
+            $this->assertMatchesRegularExpression('/<span class="text-(success|danger)">\s*'.preg_quote(e($label), '/').'\s*<\/span>/u', $html, $label);
+        }
+
+        // The stored values are never shown as they are in those cells.
+        foreach (['pending', 'active', 'frozen', 'expired', 'cancelled'] as $raw) {
+            $this->assertDoesNotMatchRegularExpression('/<td>\s*'.$raw.'\s*(<div|<\/td>)/', $html, $raw);
+        }
+        foreach (['unpaid', 'paid', 'cancelled'] as $raw) {
+            $this->assertDoesNotMatchRegularExpression('/<span class="text-(success|danger)">\s*'.$raw.'\s*<\/span>/', $html, $raw);
+        }
+
+        // Only the display changed: the stored values stay English.
+        $this->assertEqualsCanonicalizing(['active', 'pending', 'frozen', 'expired', 'cancelled'], Subscription::pluck('status')->all());
+        $this->assertEqualsCanonicalizing(['unpaid', 'paid', 'cancelled'], Payment::pluck('status')->all());
+    }
+
+    #[DataProvider('languages')]
     public function test_confirm_dialogs_are_safe_javascript_in_the_language(string $locale): void
     {
         $admin = $this->staff('admin', $locale);
