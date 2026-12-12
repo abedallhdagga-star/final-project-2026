@@ -30,13 +30,13 @@
                 <a class="btn-plain topbar-link" href="{{ route('discounts.index') }}">الخصومات</a>
             @endcan
             @can('close-own-cash')
-                <a class="btn-plain topbar-link" href="{{ route('cash-closing.own') }}">إغلاق الصندوق</a>
+                <a class="btn-plain topbar-link" href="{{ route('cash-closing.own') }}">{{ __('common.nav.my_cash_closing') }}</a>
             @endcan
             @can('view-subscription-alerts')
                 <a class="btn-plain topbar-link" href="{{ route('subscription-alerts.index') }}">تنبيهات الاشتراكات</a>
             @endcan
             @can('view-cash-closings')
-                <a class="btn-plain topbar-link" href="{{ route('cash-closings.index') }}">إغلاقات الصندوق</a>
+                <a class="btn-plain topbar-link" href="{{ route('cash-closings.index') }}">{{ __('common.nav.cash_closings_log') }}</a>
             @endcan
             <a class="btn-plain topbar-link" href="{{ route('account.password.edit') }}">كلمة المرور</a>
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
