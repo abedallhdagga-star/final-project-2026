@@ -22,7 +22,9 @@ Make the smallest change that fully solves the task, and nothing else. The human
 11. Never merge pull requests and never run destructive commands (`migrate:fresh`, `db:wipe`, `git reset --hard`, `git push --force`, deleting files you did not create).
 12. When unsure whether a change is needed, stop, state the reason and wait for approval.
 
-`AGENTS.md` asks agents to install `laravel/boost`. That conflicts with rule 3: do not install it unless the owner asks.
+`AGENTS.md` contains Laravel Boost setup text (`composer require laravel/boost`, `php artisan boost:install`). Do not run it without the owner's explicit approval (rule 3 and `CLAUDE.md`).
+
+**Subagents:** rules 8 and 11 and procedure steps 6 to 8 (revert, format, stage) are done by the main session. A subagent reports changes it cannot justify instead of reverting them, never stages, and formats only files it is allowed to edit. When it needs approval (rule 12), it stops and asks the main session, which asks the owner.
 
 ## Procedure
 
@@ -34,9 +36,9 @@ Make the smallest change that fully solves the task, and nothing else. The human
    - a user-facing string goes in both `lang/ar/<area>.php` and `lang/en/<area>.php` (never hard-coded Arabic in `app/` or `resources/views`);
    - a behaviour change gets or updates a test;
    - a new write route gets a Gate ability and an `@can` in the view.
-6. **After editing.** Run `git status` and `git diff`. For every changed file, be able to say why the task needs it. Revert anything you cannot justify.
-7. **Formatting.** If PHP files changed, run `vendor/bin/pint --dirty`, never a full `vendor/bin/pint` on the whole project. `--dirty` formats every uncommitted file, so if step 1 found changes that are not yours, run `vendor/bin/pint <your paths>` instead.
-8. **Staging.** `git add <path> <path> ...` with explicit paths only, then `git diff --cached --stat` to confirm.
+6. **After editing.** Run `git status` and `git diff`. For every changed file, be able to say why the task needs it. The main session reverts its own changes that it cannot justify; a subagent reports them instead.
+7. **Formatting.** If PHP files changed, format only the files you changed: `vendor/bin/pint <your paths>`. Never run a bare `vendor/bin/pint`. The main session may use `vendor/bin/pint --dirty` only when step 1 found no other uncommitted changes, because it formats every uncommitted file.
+8. **Staging (main session only).** `git add <path> <path> ...` with explicit paths only, then `git diff --cached --stat` to confirm.
 
 ## Sensitive files (need an explicit reason from the task)
 

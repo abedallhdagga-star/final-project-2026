@@ -11,7 +11,7 @@ Review a change for bugs, vulnerabilities and risks. The review reports findings
 
 - Uncommitted work: `git status`, `git diff`, `git diff --cached`.
 - A branch: `git diff origin/main...HEAD` and `git log --oneline origin/main..HEAD`. Do not fetch. If the local `origin/main` may be stale, the main session updates it (`git fetch origin main`) before calling the reviewer; the review only reads the refs it finds.
-- A pull request: `gh api repos/{owner}/{repo}/pulls/{n}/files` (only `gh api` works in cloud sessions).
+- A pull request: `gh api repos/{owner}/{repo}/pulls/{n}/files` (only `gh api` works in cloud sessions), or the PR branch if it is checked out locally. If neither is available, say the PR could not be reviewed. Never report findings or a verdict for code you could not read.
 - Read the task or PR description so you know what the change is meant to do. Review what changed, plus the code it calls or is called by. Do not review untouched code unless the change breaks it.
 
 ## 2. Criteria (in priority order)
@@ -35,9 +35,11 @@ Review a change for bugs, vulnerabilities and risks. The review reports findings
 | --- | --- |
 | Critical | Data loss, money error, security hole or permission bypass reachable in normal use. Must fix before merge. |
 | High | Wrong behaviour in a main path, broken invariant, missing authorization check, crash. Must fix before merge. |
-| Medium | Edge-case bug, missing test for changed behaviour, performance regression, missing translation. Should fix. |
+| Medium | Edge-case bug, missing test for changed behaviour, performance regression, missing translation. Should fix; blocks a merge recommendation only in the cases below. |
 | Low | Minor issue with small impact, unclear code that could cause a future bug. Optional. |
 | Info | Observation or question, no action required. |
+
+**Merge recommendation.** Critical and High always go under "Required before merge" and the verdict is `Changes requested`. A Medium finding also goes there, with the same verdict, when it touches money, permissions, security, financial records or data integrity, or is a missing test for a change in one of those areas. Other Medium findings get `Approve with comments` and stay listed as should-fix, unless the owner waives them.
 
 Only report a finding you can point to in the code. If you are not sure, say so and mark the confidence.
 
