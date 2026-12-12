@@ -51,11 +51,11 @@ class FinancialReportDiscountMismatchTest extends TestCase
         $this->actingAs($admin)->get('/reports?type=month&from=2026-05-01&to=2026-05-31')
             ->assertOk()
             ->assertSee('تنبيه الخصومات')
-            ->assertSee(ReportController::DISCOUNT_MISMATCH_LABEL.': 1')
+            ->assertSee(ReportController::discountMismatchLabel().': 1')
             ->assertDontSee('سجلات مستبعدة من الحساب')
             ->assertDontSee('110.00');
         $body = $this->actingAs($admin)->get('/reports/export?type=month&from=2026-05-01&to=2026-05-31')->streamedContent();
-        $this->assertStringContainsString(ReportController::DISCOUNT_MISMATCH_LABEL.'",1', $body);
+        $this->assertStringContainsString(ReportController::discountMismatchLabel().'",1', $body);
         $this->assertStringContainsString('الإجمالي,2,1,190.00,10.00,180.00,', $body);
     }
 }

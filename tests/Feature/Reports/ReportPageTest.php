@@ -212,8 +212,8 @@ class ReportPageTest extends TestCase
         $this->assertSame(['الإجمالي', '1', '0', '100.10', '0.00', '100.10', '1', '150.00', '-49.90', '0', '0.00'], $rows[$header + 3]);
         $this->assertContains(['ذهبية', '1', '0', '100.10', '0.00', '100.10', '1', '150.00', '-49.90'], $rows);
         $this->assertContains(['تحويل بنكي', '1', '0', '100.10', '0.00', '100.10', '1', '150.00', '-49.90'], $rows);
-        $this->assertContains(['ملاحظة', ReportController::DISCOUNT_NOTE], $rows);
-        $this->assertContains([ReportController::DISCOUNT_MISMATCH_LABEL, '0'], $rows);
+        $this->assertContains(['ملاحظة', ReportController::discountNote()], $rows);
+        $this->assertContains([ReportController::discountMismatchLabel(), '0'], $rows);
         $this->assertContains(['دفعات مسددة بدون تاريخ سداد', '0'], $rows);
         // Numbers stay plain numbers: no apostrophe, even when negative.
         $this->assertStringContainsString(',-49.90,', $response->streamedContent());

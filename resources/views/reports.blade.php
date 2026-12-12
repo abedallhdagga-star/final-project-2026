@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>التقارير المالية</title>
+    <title>{{ __('reports.title') }}</title>
     <meta name="color-scheme" content="light">
     <style>
         @include('partials.styles')
@@ -25,14 +25,13 @@
 @php
     use App\Support\Money;
     use App\Http\Controllers\ReportController;
-    use App\Services\FinancialReportService;
     $m = fn (int $cents) => Money::display($cents);
-    $periodLabel = ['day' => 'اليوم', 'month' => 'الشهر', 'year' => 'السنة'][$type];
+    $periodLabel = __('reports.period_units.'.$type);
     $anomalyTotal = array_sum($report['anomalies']);
 @endphp
 
     <div class="topbar">
-        <h2>التقارير المالية</h2>
+        <h2>{{ __('reports.title') }}</h2>
         <div class="user-box">
             <span><bdi>{{ auth()->user()->name }}</bdi></span>
             <span class="badge">{{ __('common.roles.'.auth()->user()->role) }}</span>
@@ -69,42 +68,42 @@
     <div class="card" style="margin-bottom: 18px">
         <form class="filters" method="GET" action="{{ route('reports.index') }}">
             <div>
-                <label for="type">نوع التقرير</label>
+                <label for="type">{{ __('reports.filters.type') }}</label>
                 <select id="type" name="type">
-                    @foreach(ReportController::TYPE_LABELS as $value => $label)
+                    @foreach(ReportController::typeLabels() as $value => $label)
                         <option value="{{ $value }}" @selected($type === $value)>{{ $label }}</option>
                     @endforeach
                 </select>
             </div>
             <div>
-                <label for="from">من تاريخ</label>
+                <label for="from">{{ __('reports.filters.from') }}</label>
                 <input id="from" type="date" name="from" value="{{ $report['from'] }}">
             </div>
             <div>
-                <label for="to">إلى تاريخ</label>
+                <label for="to">{{ __('reports.filters.to') }}</label>
                 <input id="to" type="date" name="to" value="{{ $report['to'] }}">
             </div>
             <div>
-                <button type="submit">عرض التقرير</button>
+                <button type="submit">{{ __('reports.filters.show') }}</button>
                 @can('export-reports')
-                    <a class="btn-plain btn-link" href="{{ route('reports.export', ['type' => $type, 'from' => $report['from'], 'to' => $report['to']]) }}">تنزيل CSV</a>
+                    <a class="btn-plain btn-link" href="{{ route('reports.export', ['type' => $type, 'from' => $report['from'], 'to' => $report['to']]) }}">{{ __('reports.filters.download_csv') }}</a>
                 @endcan
             </div>
         </form>
         <div class="audit-note">
-            الحد الأقصى: سنة واحدة للتقرير اليومي، وعشر سنوات للتقرير الشهري والسنوي. الأيام والأشهر محسوبة بتوقيت {{ \App\Support\BusinessDay::label() }} ({{ $report['timezone'] }}) مع التوقيت الصيفي.
+            {{ __('reports.filters.limits', ['zone' => \App\Support\BusinessDay::label(), 'timezone' => $report['timezone']]) }}
         </div>
     </div>
 
     <div class="note">
-        الإيراد يُحسب بتاريخ السداد، والاستردادات تُخصم في فترة تاريخ الاسترداد وتُنسب إلى باقة الدفعة الأصلية وطريقة دفعها. الفواتير الملغاة لا تدخل في الإيراد ولا في غير المدفوع.
-        أسماء الباقات المعروضة هي أسماؤها الحالية؛ تغيير اسم باقة قد يغيّر الاسم الظاهر في التقارير السابقة، لكنه لا يغيّر المبالغ.
-        <br>{{ ReportController::DISCOUNT_NOTE }}
+        {{ __('reports.note.revenue') }}
+        {{ __('reports.note.plan_names') }}
+        <br>{{ ReportController::discountNote() }}
     </div>
 
     @if($anomalyTotal > 0)
         <div class="alert-warn" role="alert">
-            <strong>سجلات مستبعدة من الحساب ({{ $anomalyTotal }})</strong>: لم تُحتسب في أي رقم في هذه الصفحة ولم تُعدَّل.
+            <strong>{{ __('reports.anomalies.title', ['count' => $anomalyTotal]) }}</strong>: {{ __('reports.anomalies.explain') }}
             <ul>
                 @foreach(ReportController::anomalyLabels() as $key => $label)
                     @if($report['anomalies'][$key] > 0)
@@ -117,67 +116,67 @@
 
     @if($report['discount_mismatches'] > 0)
         <div class="alert-warn" role="alert">
-            <strong>تنبيه الخصومات</strong>: {{ ReportController::DISCOUNT_MISMATCH_LABEL }}: {{ $report['discount_mismatches'] }}
+            <strong>{{ __('reports.discount_alert.title') }}</strong>: {{ ReportController::discountMismatchLabel() }}: {{ $report['discount_mismatches'] }}
         </div>
     @endif
 
-    <div class="stats" aria-label="ملخص الفترة">
+    <div class="stats" aria-label="{{ __('reports.stats.summary') }}">
         <div class="stat">
-            <div class="label">إجمالي السعر الأصلي</div>
+            <div class="label">{{ __('reports.stats.list_total') }}</div>
             <div class="value">{{ $m($report['totals']['list_cents']) }}</div>
-            <div class="hint">قبل الخصومات، لـ {{ $report['totals']['paid_count'] }} دفعة</div>
+            <div class="hint">{{ trans_choice('reports.stats.list_hint', $report['totals']['paid_count'], ['count' => $report['totals']['paid_count']]) }}</div>
         </div>
         <div class="stat">
-            <div class="label">إجمالي الخصومات</div>
+            <div class="label">{{ __('reports.stats.discount_total') }}</div>
             <div class="value">{{ $m($report['totals']['discount_cents']) }}</div>
-            <div class="hint">على {{ $report['totals']['discounted_count'] }} دفعة مخصومة</div>
+            <div class="hint">{{ trans_choice('reports.stats.discount_hint', $report['totals']['discounted_count'], ['count' => $report['totals']['discounted_count']]) }}</div>
         </div>
         <div class="stat">
-            <div class="label">إجمالي المسدد (بعد الخصم)</div>
+            <div class="label">{{ __('reports.stats.paid_total') }}</div>
             <div class="value text-success">{{ $m($report['totals']['paid_cents']) }}</div>
-            <div class="hint">{{ $report['totals']['paid_count'] }} دفعة</div>
+            <div class="hint">{{ trans_choice('reports.stats.paid_hint', $report['totals']['paid_count'], ['count' => $report['totals']['paid_count']]) }}</div>
         </div>
         <div class="stat">
-            <div class="label">إجمالي الاستردادات</div>
+            <div class="label">{{ __('reports.stats.refund_total') }}</div>
             <div class="value">{{ $m($report['totals']['refund_cents']) }}</div>
-            <div class="hint">{{ $report['totals']['refund_count'] }} استرداد</div>
+            <div class="hint">{{ trans_choice('reports.stats.refund_hint', $report['totals']['refund_count'], ['count' => $report['totals']['refund_count']]) }}</div>
         </div>
         <div class="stat">
-            <div class="label">صافي الإيراد</div>
+            <div class="label">{{ __('reports.stats.net') }}</div>
             <div class="value {{ $report['totals']['net_cents'] < 0 ? 'text-danger' : 'text-success' }}">{{ $m($report['totals']['net_cents']) }}</div>
-            <div class="hint">المسدد ناقص الاستردادات</div>
+            <div class="hint">{{ __('reports.stats.net_hint') }}</div>
         </div>
         <div class="stat">
-            <div class="label">غير المدفوع حالياً</div>
+            <div class="label">{{ __('reports.stats.unpaid_now') }}</div>
             <div class="value text-danger">{{ $m($report['unpaid_now']['cents']) }}</div>
-            <div class="hint">{{ $report['unpaid_now']['count'] }} فاتورة مستحقة الآن (كل الفترات)</div>
+            <div class="hint">{{ trans_choice('reports.stats.unpaid_now_hint', $report['unpaid_now']['count'], ['count' => $report['unpaid_now']['count']]) }}</div>
         </div>
         <div class="stat">
-            <div class="label">صادرة في الفترة وغير مدفوعة</div>
+            <div class="label">{{ __('reports.stats.unpaid_issued') }}</div>
             <div class="value">{{ $m($report['unpaid_issued']['cents']) }}</div>
-            <div class="hint">{{ $report['unpaid_issued']['count'] }} فاتورة</div>
+            <div class="hint">{{ trans_choice('reports.stats.invoices_hint', $report['unpaid_issued']['count'], ['count' => $report['unpaid_issued']['count']]) }}</div>
         </div>
         <div class="stat">
-            <div class="label">الفواتير الملغاة</div>
+            <div class="label">{{ __('reports.stats.cancelled') }}</div>
             <div class="value">{{ $m($report['totals']['cancelled_cents']) }}</div>
-            <div class="hint">{{ $report['totals']['cancelled_count'] }} فاتورة حسب تاريخ الإلغاء</div>
+            <div class="hint">{{ trans_choice('reports.stats.cancelled_hint', $report['totals']['cancelled_count'], ['count' => $report['totals']['cancelled_count']]) }}</div>
         </div>
     </div>
 
-    <h3 class="section-title">التقرير {{ ReportController::TYPE_LABELS[$type] }} من {{ $report['from'] }} إلى {{ $report['to'] }}</h3>
+    <h3 class="section-title">{{ __('reports.table.heading', ['type' => ReportController::typeLabel($type), 'from' => $report['from'], 'to' => $report['to']]) }}</h3>
     <table>
         <thead>
             <tr>
                 <th>{{ $periodLabel }}</th>
-                <th class="num">دفعات</th>
-                <th class="num">السعر الأصلي</th>
-                <th class="num">الخصومات</th>
-                <th class="num">المسدد (بعد الخصم)</th>
-                <th class="num">استردادات</th>
-                <th class="num">الاستردادات</th>
-                <th class="num">الصافي</th>
-                <th class="num">ملغاة</th>
-                <th class="num">مبلغ الملغاة</th>
+                <th class="num">{{ __('reports.table.payments') }}</th>
+                <th class="num">{{ __('reports.table.list') }}</th>
+                <th class="num">{{ __('reports.table.discounts') }}</th>
+                <th class="num">{{ __('reports.table.paid') }}</th>
+                <th class="num">{{ __('reports.table.refunds_count') }}</th>
+                <th class="num">{{ __('reports.table.refunds') }}</th>
+                <th class="num">{{ __('reports.table.net') }}</th>
+                <th class="num">{{ __('reports.table.cancelled_count') }}</th>
+                <th class="num">{{ __('reports.table.cancelled_amount') }}</th>
             </tr>
         </thead>
         <tbody>
@@ -198,7 +197,7 @@
         </tbody>
         <tfoot>
             <tr>
-                <td>الإجمالي</td>
+                <td>{{ __('reports.table.total') }}</td>
                 <td class="num">{{ $report['totals']['paid_count'] }}</td>
                 <td class="num">{{ $m($report['totals']['list_cents']) }}</td>
                 <td class="num">{{ $m($report['totals']['discount_cents']) }} <span class="audit-note">({{ $report['totals']['discounted_count'] }})</span></td>
@@ -212,22 +211,22 @@
         </tfoot>
     </table>
     @if($type !== 'day')
-        <div class="audit-note" style="margin: -20px 0 24px">إذا بدأت الفترة أو انتهت في منتصف {{ $periodLabel }}، فإن أول وآخر {{ $periodLabel }} يشملان الأيام داخل الفترة فقط.</div>
+        <div class="audit-note" style="margin: -20px 0 24px">{{ __('reports.table.partial_period.'.$type) }}</div>
     @endif
 
     <div class="grid">
-        @foreach([['by_plan', 'حسب الباقة'], ['by_method', 'حسب طريقة الدفع']] as [$key, $title])
+        @foreach([['by_plan', __('reports.table.by_plan')], ['by_method', __('reports.table.by_method')]] as [$key, $title])
             <div>
                 <h3 class="section-title">{{ $title }}</h3>
                 <table>
                     <thead>
                         <tr>
-                            <th>{{ $key === 'by_plan' ? 'الباقة' : 'طريقة الدفع' }}</th>
-                            <th class="num">السعر الأصلي</th>
-                            <th class="num">الخصومات</th>
-                            <th class="num">المسدد (بعد الخصم)</th>
-                            <th class="num">الاستردادات</th>
-                            <th class="num">الصافي</th>
+                            <th>{{ $key === 'by_plan' ? __('reports.table.plan') : __('reports.table.method') }}</th>
+                            <th class="num">{{ __('reports.table.list') }}</th>
+                            <th class="num">{{ __('reports.table.discounts') }}</th>
+                            <th class="num">{{ __('reports.table.paid') }}</th>
+                            <th class="num">{{ __('reports.table.refunds') }}</th>
+                            <th class="num">{{ __('reports.table.net') }}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -235,9 +234,9 @@
                             <tr>
                                 <td>
                                     @if($key === 'by_plan')
-                                        <bdi>{{ $row['key'] === FinancialReportService::NO_PLAN ? 'بدون باقة' : ($row['name'] ?? 'باقة #'.$row['key']) }}</bdi>
+                                        <bdi>{{ ReportController::planLabel($row) }}</bdi>
                                     @else
-                                        {{ ReportController::METHOD_LABELS[$row['key']] ?? $row['key'] }}
+                                        {{ ReportController::methodLabel($row['key']) }}
                                     @endif
                                 </td>
                                 <td class="num">{{ $m($row['list_cents']) }}</td>
@@ -247,7 +246,7 @@
                                 <td class="num {{ $row['net_cents'] < 0 ? 'text-danger' : '' }}">{{ $m($row['net_cents']) }}</td>
                             </tr>
                         @empty
-                            <tr><td colspan="6">لا توجد دفعات أو استردادات في هذه الفترة.</td></tr>
+                            <tr><td colspan="6">{{ __('reports.table.empty') }}</td></tr>
                         @endforelse
                     </tbody>
                 </table>
