@@ -22,7 +22,8 @@
         : BusinessDay::local($moment)->format('Y-m-d H:i');
     // A single stored decimal(10,2) amount, rounded to its cent (as elsewhere).
     $money = fn ($amount) => Money::display(CashClosingService::toCents((string) $amount));
-    $actor = fn ($name) => $name ?? 'غير مسجّل';
+    // A recorded name is isolated with <bdi> (Arabic or English data); the fallback is plain text.
+    $actor = fn ($name) => $name === null ? 'غير مسجّل' : new \Illuminate\Support\HtmlString('<bdi>'.e($name).'</bdi>');
     $method = fn (?string $value) => $value === null ? 'غير مسجّل' : (ReportController::METHOD_LABELS[$value] ?? $value);
     $current = $summary['current'];
 @endphp
@@ -43,7 +44,7 @@
     {{-- 1. Header --}}
     <div class="card" style="margin-bottom: 24px;">
         <h3>
-            {{ $member->name }}
+            <bdi>{{ $member->name }}</bdi>
             <span class="badge" dir="ltr">{{ $member->membershipNumber() }}</span>
             @if($member->trashed())
                 <span class="badge">محذوف</span>
@@ -51,10 +52,10 @@
         </h3>
         <table style="margin-bottom: 0;">
             <tbody>
-                <tr><th>رقم العضوية</th><td dir="ltr" style="text-align: right;">{{ $member->membershipNumber() }}</td></tr>
-                <tr><th>الجوال</th><td dir="ltr" style="text-align: right;">{{ $member->phone }}</td></tr>
+                <tr><th>رقم العضوية</th><td><bdi dir="ltr">{{ $member->membershipNumber() }}</bdi></td></tr>
+                <tr><th>الجوال</th><td><bdi dir="ltr">{{ $member->phone }}</bdi></td></tr>
                 @can('view-member-email')
-                    <tr><th>البريد الإلكتروني</th><td dir="ltr" style="text-align: right;">{{ $member->email ?? 'لا يوجد' }}</td></tr>
+                    <tr><th>البريد الإلكتروني</th><td><bdi dir="ltr">{{ $member->email ?? 'لا يوجد' }}</bdi></td></tr>
                 @endcan
                 <tr><th>الحالة</th><td><span class="{{ $member->isActive() ? 'text-success' : 'text-danger' }}">{{ $member->statusLabel() }}</span></td></tr>
                 @if($member->trashed())
@@ -70,7 +71,7 @@
         <div class="stat">
             <div class="label">الاشتراك الحالي</div>
             @if($current)
-                <div class="value" style="direction: rtl;">{{ $current->plan?->name }}</div>
+                <div class="value text"><bdi>{{ $current->plan?->name }}</bdi></div>
                 <div class="hint">
                     {{ Subscription::STATUS_LABELS[$current->status] ?? $current->status }}
                     · من {{ $current->starts_at?->toDateString() }} إلى {{ $current->ends_at?->toDateString() }}
@@ -79,7 +80,7 @@
                     @endif
                 </div>
             @else
-                <div class="value" style="direction: rtl;">لا يوجد</div>
+                <div class="value text">لا يوجد</div>
                 <div class="hint">لا يوجد اشتراك نشط أو مجمّد أو بانتظار الدفع.</div>
             @endif
         </div>
@@ -124,7 +125,7 @@
         <tbody>
             @forelse($subscriptions as $sub)
                 <tr>
-                    <td>{{ $sub->plan?->name }}</td>
+                    <td><bdi>{{ $sub->plan?->name }}</bdi></td>
                     <td>{{ Subscription::STATUS_LABELS[$sub->status] ?? $sub->status }}</td>
                     <td>{{ $sub->starts_at?->toDateString() }}</td>
                     <td>{{ $sub->ends_at?->toDateString() }}</td>
@@ -132,7 +133,7 @@
                     <td>{{ $actor($sub->createdBy?->name) }}</td>
                     <td>
                         @if($sub->cancelled_at)
-                            <div class="audit-note">في {{ $local($sub->cancelled_at) }} بواسطة {{ $actor($sub->cancelledBy?->name) }}<br>السبب: {{ $sub->cancellation_reason }}</div>
+                            <div class="audit-note">في {{ $local($sub->cancelled_at) }} بواسطة {{ $actor($sub->cancelledBy?->name) }}<br>السبب: <bdi>{{ $sub->cancellation_reason }}</bdi></div>
                         @else
                             -
                         @endif
@@ -166,10 +167,10 @@
                     <td>
                         #{{ $payment->id }}
                         @if($payment->subscription?->plan)
-                            <div class="audit-note">{{ $payment->subscription->plan->name }}</div>
+                            <div class="audit-note"><bdi>{{ $payment->subscription->plan->name }}</bdi></div>
                         @endif
                         @if($payment->notes)
-                            <div class="audit-note">{{ $payment->notes }}</div>
+                            <div class="audit-note"><bdi>{{ $payment->notes }}</bdi></div>
                         @endif
                     </td>
                     <td class="num">{{ $money($payment->amount) }}</td>
@@ -201,14 +202,14 @@
                     </td>
                     <td>
                         @if($payment->cancelled_at)
-                            <div class="audit-note">ملغاة في {{ $local($payment->cancelled_at) }} بواسطة {{ $actor($payment->cancelledBy?->name) }}<br>السبب: {{ $payment->cancellation_reason }}</div>
+                            <div class="audit-note">ملغاة في {{ $local($payment->cancelled_at) }} بواسطة {{ $actor($payment->cancelledBy?->name) }}<br>السبب: <bdi>{{ $payment->cancellation_reason }}</bdi></div>
                         @endif
                         @foreach($payment->refunds as $refund)
                             <div class="audit-note">
                                 استرداد {{ $money($refund->amount) }} في {{ $local($refund->refunded_at) }} بواسطة {{ $actor($refund->refundedBy?->name) }}<br>
                                 من صندوق: {{ $refund->refunded_from_user_id ? $actor($refund->refundedFrom?->name) : 'غير مسجّل' }}
                                 · الوسيلة: {{ $method($refund->refund_method) }}<br>
-                                السبب: {{ $refund->reason }}
+                                السبب: <bdi>{{ $refund->reason }}</bdi>
                                 @can('view-refund-receipt')
                                     <br><a href="{{ route('receipts.refund', $refund) }}" target="_blank" rel="noopener">طباعة إيصال الاسترداد</a>
                                 @endcan
@@ -251,7 +252,7 @@
                             فاتورة #{{ $event->payment_id }}
                         @endif
                         @if($event->plan_name)
-                            {{ $event->plan_name }}
+                            <bdi>{{ $event->plan_name }}</bdi>
                         @endif
                         @if($event->amount !== null)
                             · {{ $money($event->amount) }}
@@ -264,7 +265,7 @@
                             · الوسيلة: {{ $method($event->method) }}
                         @endif
                         @if($event->reason)
-                            <div class="audit-note">السبب: {{ $event->reason }}</div>
+                            <div class="audit-note">السبب: <bdi>{{ $event->reason }}</bdi></div>
                         @endif
                     </td>
                     <td>{{ $event->actor_id ? $actor($event->actor_name) : 'غير مسجّل' }}</td>

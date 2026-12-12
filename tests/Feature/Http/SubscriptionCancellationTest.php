@@ -226,8 +226,8 @@ class SubscriptionCancellationTest extends TestCase
         $this->actingAs($this->admin)->get(route('dashboard'))
             ->assertDontSee($action, false)
             ->assertDontSee('action="'.route('subscriptions.renew', $subscription).'"', false)
-            ->assertSee('ملغى في 2026-12-10 10:00 بواسطة المدير')
-            ->assertSee('السبب: طلب العضو');
+            ->assertSeeText('ملغى في 2026-12-10 10:00 بواسطة المدير')
+            ->assertSeeText('السبب: طلب العضو');
     }
 
     public function test_a_member_whose_subscriptions_are_cancelled_can_be_deleted_with_history_kept(): void

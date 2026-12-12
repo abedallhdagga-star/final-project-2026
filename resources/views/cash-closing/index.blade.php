@@ -30,7 +30,7 @@
         <tbody>
             @foreach($staff as $row)
                 <tr class="{{ $row['user']->is_active ? '' : 'row-muted' }}">
-                    <td>{{ $row['user']->name }} <span class="badge">{{ $row['user']->roleLabel() }}</span></td>
+                    <td><bdi>{{ $row['user']->name }}</bdi> <span class="badge">{{ $row['user']->roleLabel() }}</span></td>
                     <td>{{ $row['user']->is_active ? 'فعّال' : 'معطّل' }}</td>
                     <td class="num">{{ $row['open_count'] }}</td>
                     <td>{{ $row['last_closed'] ?? 'لا يوجد' }}</td>
@@ -67,12 +67,12 @@
                 @php $difference = \App\Services\CashClosingService::adjustedDifferenceCents($closing, \App\Services\CashClosingService::toCents((string) ($closing->adjustments_sum_amount ?? 0))); @endphp
                 <tr>
                     <td>{{ $closing->business_date->format('Y-m-d') }}</td>
-                    <td>{{ $closing->user->name }}</td>
-                    <td>{{ $closing->closedBy->name }}</td>
+                    <td><bdi>{{ $closing->user->name }}</bdi></td>
+                    <td><bdi>{{ $closing->closedBy->name }}</bdi></td>
                     <td class="num">{{ $m($closing->expected_cash) }}</td>
                     <td class="num">{{ $m($closing->counted_cash) }}</td>
                     <td class="num {{ $difference < 0 ? 'text-danger' : '' }}">{{ \App\Support\Money::display($difference) }}</td>
-                    <td>{{ $statusLabels[$closing->status] }}@if($closing->approvedBy)<div class="audit-note">{{ $closing->approvedBy->name }}</div>@endif</td>
+                    <td>{{ $statusLabels[$closing->status] }}@if($closing->approvedBy)<div class="audit-note"><bdi>{{ $closing->approvedBy->name }}</bdi></div>@endif</td>
                     <td><a href="{{ route('cash-closings.show', $closing) }}">التفاصيل</a></td>
                 </tr>
             @empty

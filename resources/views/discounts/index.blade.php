@@ -24,7 +24,7 @@
     <div class="topbar">
         <h2>الخصومات</h2>
         <div class="user-box">
-            <span>{{ auth()->user()->name }}</span>
+            <span><bdi>{{ auth()->user()->name }}</bdi></span>
             <span class="badge">{{ auth()->user()->roleLabel() }}</span>
             <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
@@ -60,7 +60,7 @@
             <form method="POST" action="{{ route('discounts.store') }}" class="form-row">
                 @csrf
                 <label for="new-name">اسم الخصم</label>
-                <input id="new-name" type="text" name="name" value="{{ old('name') }}" required maxlength="100">
+                <input id="new-name" type="text" name="name" dir="auto" value="{{ old('name') }}" required maxlength="100">
                 <label for="new-type">النوع</label>
                 <select id="new-type" name="type" required>
                     @foreach($typeOptions as $value => $label)
@@ -83,7 +83,7 @@
                 <label for="new-until">حتى تاريخ (اختياري)</label>
                 <input id="new-until" type="date" name="valid_until" value="{{ old('valid_until') }}" min="{{ $today }}">
                 <label for="new-notes">ملاحظات (اختياري)</label>
-                <textarea id="new-notes" name="notes" maxlength="500" rows="2">{{ old('notes') }}</textarea>
+                <textarea id="new-notes" name="notes" dir="auto" maxlength="500" rows="2">{{ old('notes') }}</textarea>
                 <button type="submit">إضافة الخصم</button>
             </form>
         </div>
@@ -109,17 +109,17 @@
                 <tr @class(['row-muted' => $availability !== 'available'])>
                     <td>#{{ $discount->id }}</td>
                     <td>
-                        {{ $discount->name }}
+                        <bdi>{{ $discount->name }}</bdi>
                         @if($discount->is_used)<span class="badge">مستخدم</span>@endif
                         @if(filled($discount->notes))
-                            <div class="audit-note">{{ $discount->notes }}</div>
+                            <div class="audit-note"><bdi>{{ $discount->notes }}</bdi></div>
                         @endif
                     </td>
                     <td>{{ $discount->typeLabel() }}</td>
                     <td><span dir="ltr">{{ $discount->valueLabel() }}</span></td>
                     <td>
                         @if($discount->plan)
-                            {{ $discount->plan->name }}
+                            <bdi>{{ $discount->plan->name }}</bdi>
                             @unless($discount->plan->is_active)<span class="badge">معطّلة</span>@endunless
                         @else
                             كل الباقات
@@ -133,9 +133,9 @@
                         <span class="{{ $availability === 'available' ? 'status-on' : 'status-off' }}">{{ $discount->availabilityLabel($today) }}</span>
                     </td>
                     <td>
-                        <div class="audit-note">أنشأه {{ $discount->createdBy?->name ?? 'غير مسجّل' }} في {{ \App\Support\BusinessDay::local($discount->created_at)->format('Y-m-d H:i') }}</div>
+                        <div class="audit-note">أنشأه @if($discount->createdBy)<bdi>{{ $discount->createdBy->name }}</bdi>@else{{ 'غير مسجّل' }}@endif في {{ \App\Support\BusinessDay::local($discount->created_at)->format('Y-m-d H:i') }}</div>
                         @if($discount->updatedBy && $discount->updated_at && ! $discount->updated_at->equalTo($discount->created_at))
-                            <div class="audit-note">آخر تعديل: {{ $discount->updatedBy->name }} في {{ \App\Support\BusinessDay::local($discount->updated_at)->format('Y-m-d H:i') }}</div>
+                            <div class="audit-note">آخر تعديل: <bdi>{{ $discount->updatedBy->name }}</bdi> في {{ \App\Support\BusinessDay::local($discount->updated_at)->format('Y-m-d H:i') }}</div>
                         @endif
                     </td>
                     <td>
@@ -145,7 +145,7 @@
                                 @csrf
                                 @method('PUT')
                                 <label>اسم الخصم</label>
-                                <input type="text" name="name" value="{{ $discount->name }}" required maxlength="100">
+                                <input type="text" name="name" dir="auto" value="{{ $discount->name }}" required maxlength="100">
                                 @if($discount->is_used)
                                     {{-- A used discount keeps its type, value and plan: the fields are shown
                                          disabled and the stored values are sent unchanged. --}}
@@ -177,7 +177,7 @@
                                 <label>حتى تاريخ</label>
                                 <input type="date" name="valid_until" value="{{ $discount->valid_until?->format('Y-m-d') }}">
                                 <label>ملاحظات</label>
-                                <textarea name="notes" maxlength="500" rows="2">{{ $discount->notes }}</textarea>
+                                <textarea name="notes" dir="auto" maxlength="500" rows="2">{{ $discount->notes }}</textarea>
                                 <button type="submit">حفظ</button>
                             </form>
                         </details>

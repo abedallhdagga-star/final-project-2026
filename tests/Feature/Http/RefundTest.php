@@ -256,8 +256,8 @@ class RefundTest extends TestCase
 
         $this->actingAs($this->cashier)->get(route('dashboard'))
             ->assertSee('المسترد: 25.50')
-            ->assertSee('استرداد 25.50 في 2026-12-10 10:00 بواسطة المدير')
-            ->assertSee('السبب: خصم ترضية');
+            ->assertSeeText('استرداد 25.50 في 2026-12-10 10:00 بواسطة المدير')
+            ->assertSeeText('السبب: خصم ترضية');
         $this->actingAs($this->admin)->get(route('dashboard'))->assertSee('الحد الأقصى 74.50');
     }
 }

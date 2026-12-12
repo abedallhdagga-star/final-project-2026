@@ -215,8 +215,8 @@ class MemberDetailsTest extends TestCase
             ->assertSee('ملغاة')
             ->assertSee('بطاقة')
             ->assertSee('نقداً')
-            ->assertSee('أصدرها: الكاشير رامي')
-            ->assertSee('سجّل السداد: الكاشير رامي')
+            ->assertSeeText('أصدرها: الكاشير رامي')
+            ->assertSeeText('سجّل السداد: الكاشير رامي')
             ->assertSee('إلغاء الاشتراك')
             ->assertSee('45.10');
 
@@ -236,7 +236,7 @@ class MemberDetailsTest extends TestCase
         ]);
 
         $response = $this->show()->assertOk()
-            ->assertSee('من صندوق: الكاشير رامي')
+            ->assertSeeText('من صندوق: الكاشير رامي')
             ->assertSee('الوسيلة: نقداً')
             ->assertSee('استرداد قديم');
 

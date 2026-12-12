@@ -24,10 +24,10 @@
     @include('cash-closing.partials.topbar', ['title' => 'إغلاق الصندوق ليوم '.$closing->business_date->format('Y-m-d')])
 
     <div class="note">
-        صاحب الصندوق: {{ $closing->user->name }} · أغلقه: {{ $closing->closedBy->name }} في {{ $local($closing->closed_at) }} (بتوقيت {{ BusinessDay::label() }})
+        صاحب الصندوق: <bdi>{{ $closing->user->name }}</bdi> · أغلقه: <bdi>{{ $closing->closedBy->name }}</bdi> في {{ $local($closing->closed_at) }} (بتوقيت {{ BusinessDay::label() }})
         · الحالة: {{ $closing->isApproved() ? 'معتمد' : 'بانتظار الاعتماد' }}
-        @if($closing->isApproved()) · اعتمده: {{ $closing->approvedBy?->name }} في {{ $local($closing->approved_at) }} @endif
-        @if($closing->notes)<br>ملاحظة: {{ $closing->notes }}@endif
+        @if($closing->isApproved()) · اعتمده: <bdi>{{ $closing->approvedBy?->name }}</bdi> في {{ $local($closing->approved_at) }} @endif
+        @if($closing->notes)<br>ملاحظة: <bdi>{{ $closing->notes }}</bdi>@endif
     </div>
 
     <div class="stats">
@@ -62,13 +62,13 @@
             @forelse($closing->items as $item)
                 <tr>
                     <td>{{ $item->kind === 'payment' ? 'دفعة #'.$item->payment_id : 'استرداد #'.$item->refund_id }}</td>
-                    <td>{{ $item->kind === 'payment' ? $item->payment?->member?->name : $item->refund?->payment?->member?->name }}</td>
+                    <td><bdi>{{ $item->kind === 'payment' ? $item->payment?->member?->name : $item->refund?->payment?->member?->name }}</bdi></td>
                     <td>{{ $methodLabels[CashClosingService::methodKey($item->method)] }}</td>
                     <td class="num">{{ $item->kind === 'refund' ? '-' : '' }}{{ $m($item->amount) }}</td>
                     <td>{{ $local($item->occurred_at) }}</td>
                     <td>
                         @if($item->is_late)<span class="badge">متأخرة من يوم سابق</span>@endif
-                        @if($item->kind === 'refund')<div class="audit-note">نفّذه: {{ $item->refund?->refundedBy?->name }}</div>@endif
+                        @if($item->kind === 'refund')<div class="audit-note">نفّذه: <bdi>{{ $item->refund?->refundedBy?->name }}</bdi></div>@endif
                     </td>
                 </tr>
             @empty
@@ -84,8 +84,8 @@
             @forelse($closing->adjustments as $adjustment)
                 <tr>
                     <td class="num">{{ $m($adjustment->amount) }}</td>
-                    <td>{{ $adjustment->reason }}</td>
-                    <td>{{ $adjustment->createdBy->name }}</td>
+                    <td><bdi>{{ $adjustment->reason }}</bdi></td>
+                    <td><bdi>{{ $adjustment->createdBy->name }}</bdi></td>
                     <td>{{ $local($adjustment->created_at) }}</td>
                 </tr>
             @empty
@@ -117,7 +117,7 @@
                       onsubmit="return confirm('هل تريد إضافة قيد التصحيح؟ لا يمكن تعديله أو حذفه بعد إضافته.');">
                     @csrf
                     <label>المبلغ<input type="number" name="amount" step="0.01" required></label>
-                    <label>السبب<textarea name="reason" required maxlength="500" rows="2"></textarea></label>
+                    <label>السبب<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
                     <button class="btn-warn" type="submit">إضافة القيد</button>
                 </form>
             </div>

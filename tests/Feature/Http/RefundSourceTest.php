@@ -162,6 +162,6 @@ class RefundSourceTest extends TestCase
 
         $this->refund(['refunded_from_user_id' => $this->cashier->id, 'refund_method' => 'cash']);
 
-        $this->actingAs($this->cashier)->get(route('dashboard'))->assertSee('من صندوق: الكاشير · الوسيلة: نقداً');
+        $this->actingAs($this->cashier)->get(route('dashboard'))->assertSeeText('من صندوق: الكاشير · الوسيلة: نقداً');
     }
 }

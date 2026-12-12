@@ -71,10 +71,10 @@
                 @forelse($endingSoon as $sub)
                     @php $left = $daysLeft($sub); @endphp
                     <tr>
-                        <td dir="ltr" style="text-align: right;">{{ Member::formatMembershipNumber((int) $sub->member_id) }}</td>
-                        <td>{{ $sub->member_name }}</td>
-                        <td dir="ltr" style="text-align: right;">{{ $sub->member_phone }}</td>
-                        <td>{{ $sub->plan?->name }}</td>
+                        <td><bdi dir="ltr">{{ Member::formatMembershipNumber((int) $sub->member_id) }}</bdi></td>
+                        <td><bdi>{{ $sub->member_name }}</bdi></td>
+                        <td><bdi dir="ltr">{{ $sub->member_phone }}</bdi></td>
+                        <td><bdi>{{ $sub->plan?->name }}</bdi></td>
                         <td>{{ $sub->ends_at->format('Y-m-d') }}</td>
                         <td>{{ $left === 1 ? 'ينتهي اليوم' : $left.' أيام' }}</td>
                         <td>
@@ -115,10 +115,10 @@
             <tbody>
                 @forelse($endedNotRenewed as $sub)
                     <tr>
-                        <td dir="ltr" style="text-align: right;">{{ Member::formatMembershipNumber((int) $sub->member_id) }}</td>
-                        <td>{{ $sub->member_name }}</td>
-                        <td dir="ltr" style="text-align: right;">{{ $sub->member_phone }}</td>
-                        <td>{{ $sub->plan?->name }}</td>
+                        <td><bdi dir="ltr">{{ Member::formatMembershipNumber((int) $sub->member_id) }}</bdi></td>
+                        <td><bdi>{{ $sub->member_name }}</bdi></td>
+                        <td><bdi dir="ltr">{{ $sub->member_phone }}</bdi></td>
+                        <td><bdi>{{ $sub->plan?->name }}</bdi></td>
                         <td>{{ $sub->ends_at->format('Y-m-d') }}</td>
                         <td>{{ $daysSince($sub) }} يوم</td>
                         <td>

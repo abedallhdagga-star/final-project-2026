@@ -120,7 +120,7 @@ class OperationActorsTest extends StaffTestCase
         $this->assertSame([null, $cashier->id], [$legacyInvoice->fresh()->created_by, $legacyInvoice->fresh()->paid_by]);
         $this->assertNull($legacySub->fresh()->created_by);
 
-        $this->actingAs($cashier)->get('/')->assertOk()->assertSee('سجّل السداد: '.$cashier->name)->assertDontSee('أصدرها:');
+        $this->actingAs($cashier)->get('/')->assertOk()->assertSeeText('سجّل السداد: '.$cashier->name)->assertDontSee('أصدرها:');
     }
 
     public function test_deactivating_a_staff_member_keeps_their_name_on_records(): void
@@ -134,7 +134,7 @@ class OperationActorsTest extends StaffTestCase
         $invoice = $subscription->payments()->sole();
         $this->assertSame([$cashier->id, $cashier->id, $cashier->id], [$subscription->fresh()->created_by, $invoice->created_by, $invoice->paid_by]);
         $this->actingAs($admin)->get('/')->assertOk()
-            ->assertSee('أنشأه: كاشير سابق')->assertSee('أصدرها: كاشير سابق')->assertSee('سجّل السداد: كاشير سابق');
+            ->assertSeeText('أنشأه: كاشير سابق')->assertSeeText('أصدرها: كاشير سابق')->assertSeeText('سجّل السداد: كاشير سابق');
     }
 
     public function test_actors_cannot_be_changed_once_recorded(): void

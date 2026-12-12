@@ -15,7 +15,7 @@
     <div class="topbar">
         <h2>ادارة اشتراكات</h2>
         <div class="user-box">
-            <span>{{ auth()->user()->name }}</span>
+            <span><bdi>{{ auth()->user()->name }}</bdi></span>
             <span class="badge">{{ auth()->user()->roleLabel() }}</span>
             @can('view-members')
                 <a class="btn-plain topbar-link" href="{{ route('members.index') }}">البحث عن المشتركين</a>
@@ -100,7 +100,7 @@
             <h3>إضافة مشترك جديد</h3>
             <form method="POST" action="{{ route('members.store') }}">
                 @csrf
-                <div><input type="text" name="name" value="{{ old('name') }}" placeholder="اسم المشترك" required></div>
+                <div><input type="text" name="name" dir="auto" value="{{ old('name') }}" placeholder="اسم المشترك" required></div>
                 <div><input type="text" name="phone" value="{{ old('phone') }}" placeholder="رقم الجوال" required></div>
                 <div><input type="email" name="email" value="{{ old('email') }}" placeholder="البريد الإلكتروني (اختياري)"></div>
                 <button type="submit">اضافة</button>
@@ -147,7 +147,7 @@
                     </select>
                 </div>
                 <div>
-                    <input type="text" name="discount_note" value="{{ old('discount_note') }}" placeholder="ملاحظة الخصم (اختيارية)" maxlength="500">
+                    <input type="text" name="discount_note" dir="auto" value="{{ old('discount_note') }}" placeholder="ملاحظة الخصم (اختيارية)" maxlength="500">
                 </div>
                 @endif
                 @endcan
@@ -174,11 +174,11 @@
             <h3>إضافة باقة جديدة</h3>
             <form class="plan-form" method="POST" action="{{ route('plans.store') }}">
                 @csrf
-                <div><label>اسم الباقة<input type="text" name="name" value="{{ old('name') }}" placeholder="اسم الباقة" required maxlength="255"></label></div>
+                <div><label>اسم الباقة<input type="text" name="name" dir="auto" value="{{ old('name') }}" placeholder="اسم الباقة" required maxlength="255"></label></div>
                 <div><label>السعر<input type="number" name="price" value="{{ old('price') }}" placeholder="السعر" required min="0.01" step="0.01"></label></div>
                 <div><label>المدة بالأيام<input type="number" name="duration_days" value="{{ old('duration_days') }}" placeholder="المدة بالأيام" required min="1" max="3650"></label></div>
                 <div><label>أيام التجميد المسموحة<input type="number" name="max_freeze_days" value="{{ old('max_freeze_days', 0) }}" placeholder="أيام التجميد المسموحة" required min="0" max="365"></label></div>
-                <div><label>الوصف (اختياري)<textarea name="description" placeholder="الوصف (اختياري)" maxlength="1000" rows="2">{{ old('description') }}</textarea></label></div>
+                <div><label>الوصف (اختياري)<textarea name="description" dir="auto" placeholder="الوصف (اختياري)" maxlength="1000" rows="2">{{ old('description') }}</textarea></label></div>
                 <button type="submit">إضافة الباقة</button>
             </form>
         </div>
@@ -203,8 +203,8 @@
         <tbody>
             @forelse($visiblePlans as $plan)
                 <tr @class(['row-muted' => ! $plan->is_active])>
-                    <td>{{ $plan->name }}</td>
-                    <td>{{ $plan->description }}</td>
+                    <td><bdi>{{ $plan->name }}</bdi></td>
+                    <td><bdi>{{ $plan->description }}</bdi></td>
                     <td>{{ number_format((float) $plan->price, 2) }}</td>
                     <td>{{ $plan->duration_days }} يوم</td>
                     <td>{{ $plan->max_freeze_days }}</td>
@@ -218,11 +218,11 @@
                             <form class="plan-form" method="POST" action="{{ route('plans.update', $plan) }}">
                                 @csrf
                                 @method('PUT')
-                                <div><label>اسم الباقة<input type="text" name="name" value="{{ $plan->name }}" placeholder="اسم الباقة" required maxlength="255"></div>
+                                <div><label>اسم الباقة<input type="text" name="name" dir="auto" value="{{ $plan->name }}" placeholder="اسم الباقة" required maxlength="255"></div>
                                 <div><label>السعر<input type="number" name="price" value="{{ $plan->price }}" placeholder="السعر" required min="0.01" step="0.01"></div>
                                 <div><label>المدة بالأيام<input type="number" name="duration_days" value="{{ $plan->duration_days }}" placeholder="المدة بالأيام" required min="1" max="3650"></div>
                                 <div><label>أيام التجميد المسموحة<input type="number" name="max_freeze_days" value="{{ $plan->max_freeze_days }}" placeholder="أيام التجميد المسموحة" required min="0" max="365"></div>
-                                <div><label>الوصف (اختياري)<textarea name="description" placeholder="الوصف (اختياري)" maxlength="1000" rows="2">{{ $plan->description }}</textarea></label></div>
+                                <div><label>الوصف (اختياري)<textarea name="description" dir="auto" placeholder="الوصف (اختياري)" maxlength="1000" rows="2">{{ $plan->description }}</textarea></label></div>
                                 <button type="submit">حفظ التعديلات</button>
                             </form>
                         </details>
@@ -278,12 +278,12 @@
                 <tr>
                     <td>
                         @can('view-members')
-                            <a href="{{ route('members.show', $member) }}">{{ $member->name }}</a>
+                            <a href="{{ route('members.show', $member) }}"><bdi>{{ $member->name }}</bdi></a>
                         @else
-                            {{ $member->name }}
+                            <bdi>{{ $member->name }}</bdi>
                         @endcan
                     </td>
-                    <td>{{ $member->phone }}</td>
+                    <td><bdi dir="ltr">{{ $member->phone }}</bdi></td>
                     <td>
                         <span class="{{ $member->isActive() ? 'text-success' : 'text-danger' }}">{{ $member->statusLabel() }}</span>
                     </td>
@@ -302,7 +302,7 @@
                             <form method="POST" action="{{ route('members.update', $member) }}">
                                 @csrf
                                 @method('PUT')
-                                <div><input type="text" name="name" value="{{ $member->name }}" placeholder="اسم المشترك" required maxlength="255"></div>
+                                <div><input type="text" name="name" dir="auto" value="{{ $member->name }}" placeholder="اسم المشترك" required maxlength="255"></div>
                                 <div><input type="text" name="phone" value="{{ $member->phone }}" placeholder="رقم الجوال" required maxlength="30"></div>
                                 <div><input type="email" name="email" value="{{ $member->email }}" placeholder="البريد الإلكتروني (اختياري)" maxlength="255"></div>
                                 <button type="submit">حفظ التعديلات</button>
@@ -361,11 +361,11 @@
         <tbody>
             @forelse($subscriptions as $sub)
                 <tr>
-                    <td>{{ $sub->member->name }}@if($sub->member->trashed()) <span class="badge">محذوف</span>@endif</td>
+                    <td><bdi>{{ $sub->member->name }}</bdi>@if($sub->member->trashed()) <span class="badge">محذوف</span>@endif</td>
                     <td>
-                        {{ $sub->plan->name }}
+                        <bdi>{{ $sub->plan->name }}</bdi>
                         @if($sub->createdBy)
-                            <div class="audit-note">أنشأه: {{ $sub->createdBy->name }}</div>
+                            <div class="audit-note">أنشأه: <bdi>{{ $sub->createdBy->name }}</bdi></div>
                         @endif
                     </td>
                     <td>{{ $sub->starts_at?->toDateString() }}</td>
@@ -373,7 +373,7 @@
                     <td>
                         {{ $sub->status }}
                         @if($sub->status === 'cancelled' && $sub->cancelled_at)
-                            <div class="audit-note">ملغى في {{ $sub->cancelled_at->format('Y-m-d H:i') }} بواسطة {{ $sub->cancelledBy?->name }}<br>السبب: {{ $sub->cancellation_reason }}</div>
+                            <div class="audit-note">ملغى في {{ $sub->cancelled_at->format('Y-m-d H:i') }} بواسطة <bdi>{{ $sub->cancelledBy?->name }}</bdi><br>السبب: <bdi>{{ $sub->cancellation_reason }}</bdi></div>
                         @endif
                     </td>
                     <td>{{ $sub->frozen_days_used }} / {{ $sub->plan->max_freeze_days }}</td>
@@ -424,7 +424,7 @@
                             <form method="POST" action="{{ route('subscriptions.cancel', $sub) }}"
                                   onsubmit="return confirm('هل تريد إلغاء هذا الاشتراك فوراً؟ ستُلغى معه فواتيره غير المسددة. لن تتغير الدفعات المسددة ولن يُنشأ استرداد تلقائي.');">
                                 @csrf
-                                <label>سبب الإلغاء<textarea name="reason" required maxlength="500" rows="2"></textarea></label>
+                                <label>سبب الإلغاء<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
                                 <button class="btn-danger" type="submit">تأكيد إلغاء الاشتراك</button>
                             </form>
                         </details>
@@ -453,7 +453,7 @@
         <tbody>
             @forelse($payments as $payment)
                 <tr>
-                    <td>{{ $payment->member->name }}@if($payment->member->trashed()) <span class="badge">محذوف</span>@endif</td>
+                    <td><bdi>{{ $payment->member->name }}</bdi>@if($payment->member->trashed()) <span class="badge">محذوف</span>@endif</td>
                     <td>
                         {{ $payment->amount }}
                         @if($payment->refunds->isNotEmpty())
@@ -465,28 +465,28 @@
                             {{ $payment->status }}
                         </span>
                         @if($payment->status === 'cancelled' && $payment->cancelled_at)
-                            <div class="audit-note">ملغاة في {{ $payment->cancelled_at->format('Y-m-d H:i') }} بواسطة {{ $payment->cancelledBy?->name }}<br>السبب: {{ $payment->cancellation_reason }}</div>
+                            <div class="audit-note">ملغاة في {{ $payment->cancelled_at->format('Y-m-d H:i') }} بواسطة <bdi>{{ $payment->cancelledBy?->name }}</bdi><br>السبب: <bdi>{{ $payment->cancellation_reason }}</bdi></div>
                         @endif
                         @foreach($payment->refunds as $refund)
-                            <div class="audit-note">استرداد {{ $refund->amount }} في {{ $refund->refunded_at->format('Y-m-d H:i') }} بواسطة {{ $refund->refundedBy?->name }}<br>
+                            <div class="audit-note">استرداد {{ $refund->amount }} في {{ $refund->refunded_at->format('Y-m-d H:i') }} بواسطة <bdi>{{ $refund->refundedBy?->name }}</bdi><br>
                                 @if($refund->refunded_from_user_id)
-                                    من صندوق: {{ $refund->refundedFrom?->name }} · الوسيلة: {{ \App\Http\Controllers\ReportController::METHOD_LABELS[$refund->refund_method] ?? $refund->refund_method }}<br>
+                                    من صندوق: <bdi>{{ $refund->refundedFrom?->name }}</bdi> · الوسيلة: {{ \App\Http\Controllers\ReportController::METHOD_LABELS[$refund->refund_method] ?? $refund->refund_method }}<br>
                                 @else
                                     الصندوق والوسيلة: غير مسجّلين (استرداد قديم)<br>
                                 @endif
-                                السبب: {{ $refund->reason }}
+                                السبب: <bdi>{{ $refund->reason }}</bdi>
                                 @can('view-refund-receipt')
                                     <br><a href="{{ route('receipts.refund', $refund) }}" target="_blank" rel="noopener">طباعة إيصال الاسترداد</a>
                                 @endcan</div>
                         @endforeach
                     </td>
                     <td>
-                        {{ $payment->notes }}
+                        <bdi>{{ $payment->notes }}</bdi>
                         @if($payment->createdBy)
-                            <div class="audit-note">أصدرها: {{ $payment->createdBy->name }}</div>
+                            <div class="audit-note">أصدرها: <bdi>{{ $payment->createdBy->name }}</bdi></div>
                         @endif
                         @if($payment->paidBy)
-                            <div class="audit-note">سجّل السداد: {{ $payment->paidBy->name }}@if($payment->paid_at) في {{ $payment->paid_at->format('Y-m-d H:i') }}@endif</div>
+                            <div class="audit-note">سجّل السداد: <bdi>{{ $payment->paidBy->name }}</bdi>@if($payment->paid_at) في {{ $payment->paid_at->format('Y-m-d H:i') }}@endif</div>
                         @endif
                         @if($payment->status === 'paid' && auth()->user()->can('view-payment-receipt') && (! $payment->member->trashed() || auth()->user()->can('view-deleted-members')))
                             <div class="audit-note"><a href="{{ route('receipts.payment', $payment) }}" target="_blank" rel="noopener">طباعة إيصال الدفع</a></div>
@@ -514,7 +514,7 @@
                                 <form method="POST" action="{{ route('payments.cancel', $payment) }}"
                                       onsubmit="return confirm('هل تريد إلغاء هذه الفاتورة غير المسددة؟ لن تُحذف، ولن تُحسب مستحقاً على المشترك.{{ $payment->subscription?->status === 'pending' ? ' سيُلغى معها اشتراكها المعلّق.' : '' }}');">
                                     @csrf
-                                    <label>سبب الإلغاء<textarea name="reason" required maxlength="500" rows="2"></textarea></label>
+                                    <label>سبب الإلغاء<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
                                     <button class="btn-danger" type="submit">تأكيد إلغاء الفاتورة</button>
                                 </form>
                             </details>
@@ -545,7 +545,7 @@
                                             @endforeach
                                         </select>
                                     </label>
-                                    <label>سبب الاسترداد<textarea name="reason" required maxlength="500" rows="2"></textarea></label>
+                                    <label>سبب الاسترداد<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
                                     <button class="btn-danger" type="submit">تأكيد الاسترداد</button>
                                 </form>
                             </details>
