@@ -107,7 +107,7 @@ php artisan test --testsuite=Unit
 CONCURRENCY_TESTS=1 DB_CONNECTION=pgsql DB_DATABASE=<throwaway db> ... php artisan test --group=concurrency   # parallel-process race tests; rebuilds that DB
 
 vendor/bin/pint                # format (Laravel Pint)
-vendor/bin/pint --dirty        # format only changed files
+vendor/bin/pint --dirty        # formats every uncommitted PHP file; prefer vendor/bin/pint <paths>
 
 npm run dev / npm run build    # Vite + Tailwind 4 (only welcome.blade.php uses @vite)
 ```
@@ -159,7 +159,7 @@ Plans are managed by admins through `PlanService` (create, update, `setActive`, 
 
 ### Laravel Boost
 
-`AGENTS.md` contains the stock Laravel Boost bootstrap text (`composer require laravel/boost --dev && php artisan boost:install`). Boost is not installed. If it gets installed, it will regenerate agent guideline files, and the project-specific sections above should be kept.
+Boost is not installed, and installing it needs the owner's explicit approval (see **Setup**). If it gets installed, it will regenerate agent guideline files, and the project-specific sections above should be kept.
 
 ### Working rules
 

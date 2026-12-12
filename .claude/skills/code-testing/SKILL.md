@@ -56,7 +56,7 @@ vendor/bin/pint tests/Feature/Area/SomeTest.php    # format only the test files 
 
 Do not use `vendor/bin/pint --dirty` here: it formats every uncommitted PHP file, including application files that are not yours.
 
-- `php artisan test` writes only gitignored caches (`.phpunit.result.cache`, compiled views under `storage/framework/views`, logs). It uses the in-memory SQLite from `phpunit.xml` only when `DB_CONNECTION` and `DB_DATABASE` are not already set in the environment; check that before running, so `RefreshDatabase` never rebuilds a real database.
+- `php artisan test` writes only gitignored caches (`.phpunit.result.cache`, compiled views under `storage/framework/views`, logs). It uses the in-memory SQLite from `phpunit.xml` only when `DB_CONNECTION`, `DB_DATABASE` and `DB_URL` are not already set in the environment; check that before running, so `RefreshDatabase` never rebuilds a real database.
 - `composer test` runs `config:clear` first, which deletes `bootstrap/cache/config.php`. The main session may use it when config may be cached; the `test-engineer` agent uses `php artisan test` instead.
 - While fixing failures, re-run only the failing tests; run the full suite once at the end.
 - The concurrency group (`CONCURRENCY_TESTS=1 ... php artisan test --group=concurrency`, see `CLAUDE.md` > Commands) needs a throwaway database shared between processes (a SQLite file, PostgreSQL or MySQL, never `:memory:`) because it rebuilds it. Without `CONCURRENCY_TESTS=1` those tests are skipped. Run it only when asked and never against a real database.

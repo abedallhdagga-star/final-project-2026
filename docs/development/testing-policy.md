@@ -64,7 +64,7 @@ php artisan test                                    # الحزمة كاملة ق
 vendor/bin/pint tests/Feature/Area/SomeTest.php    # تنسيق ملفات الاختبار المعدّلة فقط
 ```
 
-- `php artisan test` لا يكتب إلا ملفات كاش متجاهَلة في Git (`.phpunit.result.cache`، والـ views المترجمة، والسجلات). ويستخدم SQLite في الذاكرة من `phpunit.xml` فقط إذا لم يكن `DB_CONNECTION` و`DB_DATABASE` معرّفين مسبقاً في البيئة، لذلك تحقق منهما قبل التشغيل حتى لا يعيد `RefreshDatabase` بناء قاعدة بيانات حقيقية.
+- `php artisan test` لا يكتب إلا ملفات كاش متجاهَلة في Git (`.phpunit.result.cache`، والـ views المترجمة، والسجلات). ويستخدم SQLite في الذاكرة من `phpunit.xml` فقط إذا لم تكن `DB_CONNECTION` و`DB_DATABASE` و`DB_URL` معرّفة مسبقاً في البيئة، لذلك تحقق منها قبل التشغيل حتى لا يعيد `RefreshDatabase` بناء قاعدة بيانات حقيقية.
 - `composer test` ينفّذ `config:clear` أولاً، فيحذف `bootstrap/cache/config.php`. تستخدمه الجلسة الرئيسية عند الحاجة، أما `test-engineer` فيستخدم `php artisan test`.
 - لا يستخدم `test-engineer` الأمر `vendor/bin/pint --dirty`، لأنه ينسّق كل ملف PHP غير محفوظ، بما فيها ملفات التطبيق.
 

@@ -92,7 +92,7 @@ docs/development/
 3. الاختبار: `test-engineer` يضيف الاختبارات اللازمة ويشغّلها.
 4. المراجعة: `code-reviewer` يراجع الفرق.
 5. فحص النطاق: `change-scope-guardian` يتأكد أنه لا توجد تغييرات جانبية.
-6. التحقق النهائي (الجلسة الرئيسية): `php artisan test`، وتنسيق ملفات PHP التي تغيّرت فقط بـ `vendor/bin/pint <paths>`، و`npm run build` إذا تغيّرت ملفات الواجهة التي يبنيها Vite (`resources/css` و`resources/js` و`vite.config.js`)، ثم `git status` و`git diff`.
+6. التحقق النهائي (الجلسة الرئيسية): `php artisan test`، وتنسيق ملفات PHP التي تغيّرت فقط بـ `vendor/bin/pint <paths>`، و`npm run build` (كما في قسم Verification في `CLAUDE.md`)، ثم `git status` و`git diff`.
 7. الإضافة بأسماء الملفات فقط (`git add <path>`)، ثم الـ commit وفتح PR. لا دمج دون موافقة المالك.
 
 ## ما لا تفعله المنظومة

@@ -24,7 +24,7 @@ Make the smallest change that fully solves the task, and nothing else. The human
 
 `AGENTS.md` contains Laravel Boost setup text (`composer require laravel/boost`, `php artisan boost:install`). Do not run it without the owner's explicit approval (rule 3 and `CLAUDE.md`).
 
-**Subagents:** rules 8 and 11 and procedure steps 6 to 8 (revert, format, stage) are done by the main session. A subagent reports changes it cannot justify instead of reverting them, never stages, and formats only files it is allowed to edit. When it needs approval (rule 12), it stops and asks the main session, which asks the owner.
+**Subagents:** reverting (step 6) and staging (rule 8, step 8) are done by the main session only. A subagent reports changes it cannot justify instead of reverting them, never stages, and formats (step 7) only files it is allowed to edit. When it needs approval (rule 12), it stops and asks the main session, which asks the owner.
 
 ## Procedure
 
