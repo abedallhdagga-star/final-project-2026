@@ -202,6 +202,19 @@ class SubscriptionService
                 default => throw new BusinessRuleException(__('payments.errors.cannot_pay')),
             };
 
+            // Lock the subscription (still after the member and the payment)
+            // before writing anything: an invoice of a frozen subscription is
+            // refused, so it stays unpaid and the subscription unchanged.
+            // Paying it would grant no days (only pending, active and expired
+            // subscriptions are extended); it can be paid once unfrozen.
+            $subscription = $lockedPayment->subscription_id
+                ? Subscription::whereKey($lockedPayment->subscription_id)->lockForUpdate()->first()
+                : null;
+
+            if ($subscription?->status === 'frozen') {
+                throw new BusinessRuleException(__('payments.errors.subscription_frozen'));
+            }
+
             $lockedPayment->fill([
                 'status' => 'paid',
                 'payment_method' => $paymentMethod,
@@ -211,10 +224,6 @@ class SubscriptionService
             $lockedPayment->save();
 
             if ($lockedPayment->subscription_id) {
-                $subscription = Subscription::whereKey($lockedPayment->subscription_id)
-                    ->lockForUpdate()
-                    ->first();
-
                 if ($subscription) {
                     // Grant the duration fixed on the invoice when it was
                     // created, not the plan's current duration.

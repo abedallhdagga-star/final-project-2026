@@ -303,7 +303,7 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 - `pending` subscription: starts today, ends after the invoice's duration, becomes `active`.
 - `active` subscription with a future `ends_at`: extended from the current `ends_at`.
 - `active` with a past `ends_at`, or `expired`: restarts from today, becomes `active`.
-- `frozen`: payment is recorded, subscription is unchanged.
+- `frozen`: the payment is refused with "لا يمكن تسديد هذه الفاتورة لأن الاشتراك مجمّد. يجب فك تجميد الاشتراك أولاً ثم تسجيل الدفع." (English: "This invoice can't be paid while its subscription is frozen. Unfreeze the subscription first, then record the payment."). Nothing is written: the invoice stays `unpaid` and the subscription keeps its status and dates. Once the subscription is unfrozen the invoice can be paid as usual. The dashboard shows "الاشتراك مجمّد: لا يمكن تسديد هذه الفاتورة قبل فك التجميد." instead of the pay form (the invoice can still be cancelled).
 - Only `unpaid` invoices can be paid: a `paid` one is refused with "هذه الدفعة مسددة بالفعل.", a `cancelled` one with "هذه الفاتورة ملغاة ولا يمكن تسديدها.". Cancelling a subscription cancels its unpaid invoices, so a cancelled subscription can't be paid for.
 
 **Route.** `POST /payments/{payment}/pay` (`payments.pay`)
@@ -317,7 +317,7 @@ Adding members is admin-only (owner's decision). Freeze/unfreeze is admin-only b
 
 **Validation and rules.**
 - `payment_method` required, one of `cash | card | transfer`.
-- Runs in a transaction that locks the payment (`LocksPayments::lockPayment`, with the same SQLite no-op write as `lockMember`) and then the subscription.
+- Runs in a transaction that locks the member, the payment (`LocksPayments::lockPayment`, with the same SQLite no-op write as `lockMember`) and then the subscription, before the payment is written; a `frozen` subscription is refused at that point.
 - Refused if the payment is already `paid`, so double-submits cannot pay twice.
 - The number of days granted is the invoice's own `duration_days`, never the plan's current duration. It is copied from the plan when the invoice is created (by `createSubscription` and `requestRenewal`, which read the plan inside their transaction with a shared lock), it is not a form field, and the `Payment` model refuses to change it once set. An invoice for a subscription without a duration is refused with the generic error message and nothing is written, rather than guessing a duration.
 

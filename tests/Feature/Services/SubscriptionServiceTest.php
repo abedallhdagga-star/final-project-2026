@@ -200,6 +200,89 @@ class SubscriptionServiceTest extends TestCase
         }
     }
 
+    public function test_paying_a_renewal_of_a_frozen_subscription_is_refused_without_any_change(): void
+    {
+        $plan = Plan::factory()->create(['duration_days' => 30, 'max_freeze_days' => 7]);
+        $subscription = Subscription::factory()
+            ->for($plan)
+            ->frozen(Carbon::parse('2026-12-08'))
+            ->create(['ends_at' => '2026-12-20', 'frozen_days_used' => 1]);
+        $invoice = Payment::factory()->for($subscription->member)->for($subscription)->create();
+        $subscriptionBefore = $subscription->fresh()->getAttributes();
+        $invoiceBefore = $invoice->fresh()->getAttributes();
+
+        try {
+            $this->service->recordPayment($invoice, User::factory()->cashier()->create(), 'card');
+            $this->fail('Paying an invoice of a frozen subscription should be refused.');
+        } catch (BusinessRuleException $e) {
+            $this->assertSame(
+                'لا يمكن تسديد هذه الفاتورة لأن الاشتراك مجمّد. يجب فك تجميد الاشتراك أولاً ثم تسجيل الدفع.',
+                $e->getMessage()
+            );
+        }
+
+        // Nothing was written: the invoice stays unpaid (no method, date or
+        // actor) and the subscription keeps its status, dates and allowance.
+        $this->assertSame($invoiceBefore, $invoice->fresh()->getAttributes());
+        $this->assertSame($subscriptionBefore, $subscription->fresh()->getAttributes());
+        $this->assertSame('unpaid', $invoice->fresh()->status);
+        $this->assertNull($invoice->fresh()->paid_by);
+        $this->assertSame('frozen', $subscription->fresh()->status);
+    }
+
+    public function test_the_invoice_of_a_frozen_subscription_can_be_paid_once_unfrozen(): void
+    {
+        $plan = Plan::factory()->create(['duration_days' => 30, 'max_freeze_days' => 7]);
+        $subscription = Subscription::factory()
+            ->for($plan)
+            ->frozen(Carbon::parse('2026-12-07'))
+            ->create(['ends_at' => '2026-12-20']);
+        $invoice = Payment::factory()->for($subscription->member)->for($subscription)->create();
+
+        try {
+            $this->service->recordPayment($invoice, User::factory()->cashier()->create());
+            $this->fail('Paying an invoice of a frozen subscription should be refused.');
+        } catch (BusinessRuleException) {
+            // Refused while frozen.
+        }
+
+        // Unfreezing adds the 3 frozen days (ends 2026-12-23), then the
+        // invoice extends the active subscription from that end date.
+        $this->service->unfreezeSubscription($subscription->fresh());
+        $paid = $this->service->recordPayment($invoice, User::factory()->cashier()->create(), 'transfer');
+
+        $this->assertSame(['paid', 'transfer'], [$paid->status, $paid->payment_method]);
+        $subscription->refresh();
+        $this->assertSame('active', $subscription->status);
+        $this->assertSame('2027-01-22', $subscription->ends_at->toDateString());
+    }
+
+    public function test_a_paid_or_cancelled_invoice_of_a_frozen_subscription_keeps_its_own_refusal(): void
+    {
+        $subscription = Subscription::factory()->frozen()->create();
+        $paid = Payment::factory()->for($subscription->member)->for($subscription)->paid()->create();
+        $cancelled = Payment::factory()->for($subscription->member)->for($subscription)->create(['status' => 'cancelled']);
+
+        foreach ([[$paid, 'هذه الدفعة مسددة بالفعل.'], [$cancelled, 'هذه الفاتورة ملغاة ولا يمكن تسديدها.']] as [$invoice, $message]) {
+            try {
+                $this->service->recordPayment($invoice, User::factory()->cashier()->create());
+                $this->fail('The invoice should be refused.');
+            } catch (BusinessRuleException $e) {
+                $this->assertSame($message, $e->getMessage());
+            }
+        }
+    }
+
+    public function test_an_invoice_without_a_subscription_can_still_be_paid(): void
+    {
+        $invoice = Payment::factory()->create();
+
+        $paid = $this->service->recordPayment($invoice, User::factory()->cashier()->create(), 'cash');
+
+        $this->assertSame(['paid', 'cash'], [$paid->status, $paid->payment_method]);
+        $this->assertNotNull($paid->paid_at);
+    }
+
     public function test_freezing_an_active_subscription(): void
     {
         $subscription = Subscription::factory()->create();
