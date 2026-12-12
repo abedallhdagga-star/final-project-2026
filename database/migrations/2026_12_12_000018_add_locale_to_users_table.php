@@ -6,7 +6,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Phase E-3: each staff account can keep its interface language.
  *
- *   users + locale varchar(5) NULL, CHECK users_locale_check (ar | en)
+ *   users + locale varchar(5) NULL, CHECK users_locale_check (ar | en, exact
+ *           case: utf8mb4_bin on MySQL)
  *
  * Additive only: every existing account keeps NULL, which means "follow
  * the default" (Arabic), so nothing changes for anyone until they pick a
@@ -36,8 +37,16 @@ return new class extends Migration
             return;
         }
 
-        $add = function () {
-            DB::statement('ALTER TABLE users ADD COLUMN locale varchar(5) NULL');
+        // MySQL compares with the column's collation, and the default
+        // utf8mb4 collations ignore case, so 'EN' would pass the CHECK: the
+        // column gets a binary collation. PostgreSQL and SQLite compare
+        // case-sensitively already.
+        $type = DB::connection()->getDriverName() === 'mysql'
+            ? 'varchar(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL'
+            : 'varchar(5) NULL';
+
+        $add = function () use ($type) {
+            DB::statement('ALTER TABLE users ADD COLUMN locale '.$type);
             DB::statement('ALTER TABLE users ADD '.self::CHECK);
         };
 
