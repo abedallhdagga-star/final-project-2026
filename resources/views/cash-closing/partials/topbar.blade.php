@@ -1,7 +1,7 @@
     <div class="topbar">
         <h2>{{ $title }}</h2>
         <div class="user-box">
-            <span>{{ auth()->user()->name }}</span>
+            <span><bdi>{{ auth()->user()->name }}</bdi></span>
             <span class="badge">{{ auth()->user()->roleLabel() }}</span>
             <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
             @can('view-members')

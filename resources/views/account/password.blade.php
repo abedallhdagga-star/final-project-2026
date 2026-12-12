@@ -20,7 +20,7 @@
     <div class="topbar">
         <h2>تغيير كلمة المرور</h2>
         <div class="user-box">
-            <span>{{ auth()->user()->name }}</span>
+            <span><bdi>{{ auth()->user()->name }}</bdi></span>
             <span class="badge">{{ auth()->user()->roleLabel() }}</span>
             @unless($mustChange)
                 <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>

@@ -30,16 +30,16 @@
         <tbody>
             <tr>
                 <th>المشترك</th>
-                <td>{{ $member->name }}@if($member->trashed()) <span class="badge">محذوف</span>@endif</td>
+                <td><bdi>{{ $member->name }}</bdi>@if($member->trashed()) <span class="badge">محذوف</span>@endif</td>
             </tr>
             <tr><th>رقم العضوية</th><td><span class="ltr">{{ $member->membershipNumber() }}</span></td></tr>
             {{-- The description saved when the invoice was issued, never the plan's current name. --}}
-            <tr><th>البيان</th><td>{{ filled($payment->notes) ? $payment->notes : '-' }}</td></tr>
+            <tr><th>البيان</th><td><bdi>{{ filled($payment->notes) ? $payment->notes : '-' }}</bdi></td></tr>
             <tr><th>المدة</th><td>{{ $payment->duration_days !== null ? $payment->duration_days.' يوم' : '-' }}</td></tr>
             @if($discount)
                 {{-- From the invoice's own snapshot, as it was when issued (phase 11-3). --}}
                 <tr><th>السعر الأصلي</th><td><span class="ltr">{{ $money($discount['list_cents']) }}</span> {{ Currency::label() }}</td></tr>
-                <tr><th>الخصم</th><td>{{ $discount['name'] }} (<span class="ltr">{{ $discount['value_label'] }}</span>)</td></tr>
+                <tr><th>الخصم</th><td><bdi>{{ $discount['name'] }}</bdi> (<span class="ltr">{{ $discount['value_label'] }}</span>)</td></tr>
                 <tr><th>قيمة الخصم</th><td><span class="ltr">{{ $money($discount['discount_cents']) }}</span> {{ Currency::label() }}</td></tr>
                 <tr class="amount">
                     <th>الصافي المستحق والمدفوع</th>
@@ -65,7 +65,7 @@
                     @endif
                 </td>
             </tr>
-            <tr><th>سجّل السداد</th><td>{{ $payment->paidBy?->name ?? $notRecorded }}</td></tr>
+            <tr><th>سجّل السداد</th><td>@if($payment->paidBy)<bdi>{{ $payment->paidBy->name }}</bdi>@else{{ $notRecorded }}@endif</td></tr>
         </tbody>
     </table>
 

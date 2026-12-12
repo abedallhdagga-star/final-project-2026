@@ -23,7 +23,7 @@ class StaffManagementTest extends StaffTestCase
             ->assertSee('c1@example.test')
             ->assertSee('كاشير معطّل')
             ->assertSee('معطّل')
-            ->assertSee('بواسطة المدير')
+            ->assertSeeText('بواسطة المدير')
             ->assertDontSee(Hash::make('x')) // no password data at all
             ->assertDontSee($off->password);
     }

@@ -13,7 +13,9 @@
         .note { background: var(--surface-muted); border: 1px solid var(--border); padding: 10px 14px; border-radius: 10px; font-size: 13px; color: var(--text-muted); margin-bottom: 18px; }
         .alert-warn { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; padding: 12px 14px; border-radius: 10px; margin-bottom: 18px; }
         .alert-warn ul { margin: 6px 0 0; padding-inline-start: 20px; }
+        /* Numbers stay LTR inside; the column is aligned left in Arabic (as before) and right in English. */
         td.num, th.num { text-align: left; direction: ltr; font-variant-numeric: tabular-nums; }
+        [dir="ltr"] td.num, [dir="ltr"] th.num { text-align: right; }
         tfoot td { font-weight: bold; background: var(--surface-muted); }
         .section-title { margin: 8px 0 10px; }
         a.btn-link { display: inline-block; padding: 7px 12px; margin: 4px 0; border-radius: 8px; text-decoration: none; font-size: 14px; }
@@ -32,7 +34,7 @@
     <div class="topbar">
         <h2>التقارير المالية</h2>
         <div class="user-box">
-            <span>{{ auth()->user()->name }}</span>
+            <span><bdi>{{ auth()->user()->name }}</bdi></span>
             <span class="badge">{{ auth()->user()->roleLabel() }}</span>
             <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
             @can('manage-staff')
@@ -232,7 +234,7 @@
                             <tr>
                                 <td>
                                     @if($key === 'by_plan')
-                                        {{ $row['key'] === FinancialReportService::NO_PLAN ? 'بدون باقة' : ($row['name'] ?? 'باقة #'.$row['key']) }}
+                                        <bdi>{{ $row['key'] === FinancialReportService::NO_PLAN ? 'بدون باقة' : ($row['name'] ?? 'باقة #'.$row['key']) }}</bdi>
                                     @else
                                         {{ ReportController::METHOD_LABELS[$row['key']] ?? $row['key'] }}
                                     @endif

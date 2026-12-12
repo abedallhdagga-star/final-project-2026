@@ -20,7 +20,7 @@
     <div class="topbar">
         <h2>الموظفون</h2>
         <div class="user-box">
-            <span>{{ auth()->user()->name }}</span>
+            <span><bdi>{{ auth()->user()->name }}</bdi></span>
             <span class="badge">{{ auth()->user()->roleLabel() }}</span>
             <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
@@ -53,7 +53,7 @@
             <form method="POST" action="{{ route('staff.store') }}" class="form-row">
                 @csrf
                 <label for="new-name">الاسم</label>
-                <input id="new-name" type="text" name="name" value="{{ old('name') }}" required maxlength="255">
+                <input id="new-name" type="text" name="name" dir="auto" value="{{ old('name') }}" required maxlength="255">
                 <label for="new-email">البريد الإلكتروني</label>
                 <input id="new-email" type="email" name="email" value="{{ old('email') }}" required maxlength="255" dir="ltr">
                 <label for="new-role">الدور</label>
@@ -84,8 +84,8 @@
             @foreach($staff as $account)
                 @php $isMe = $account->id === auth()->id(); @endphp
                 <tr @class(['row-muted' => ! $account->is_active])>
-                    <td>{{ $account->name }} @if($isMe)<span class="badge">أنت</span>@endif</td>
-                    <td dir="ltr" style="text-align: right">{{ $account->email }}</td>
+                    <td><bdi>{{ $account->name }}</bdi> @if($isMe)<span class="badge">أنت</span>@endif</td>
+                    <td><bdi dir="ltr">{{ $account->email }}</bdi></td>
                     <td>{{ $account->roleLabel() }}</td>
                     <td>
                         @if($account->is_active)
@@ -97,7 +97,7 @@
                             <span class="status-off">معطّل</span>
                             <div class="audit-note">
                                 منذ {{ $account->deactivated_at ? \App\Support\BusinessDay::local($account->deactivated_at)->format('Y-m-d H:i') : '' }}
-                                @if($account->deactivatedBy) بواسطة {{ $account->deactivatedBy->name }} @endif
+                                @if($account->deactivatedBy) بواسطة <bdi>{{ $account->deactivatedBy->name }}</bdi> @endif
                             </div>
                         @endif
                     </td>
@@ -108,7 +108,7 @@
                                 @csrf
                                 @method('PUT')
                                 <label>الاسم</label>
-                                <input type="text" name="name" value="{{ $account->name }}" required maxlength="255">
+                                <input type="text" name="name" dir="auto" value="{{ $account->name }}" required maxlength="255">
                                 <label>الدور</label>
                                 <select name="role" required>
                                     <option value="cashier" @selected($account->role === 'cashier')>كاشير</option>

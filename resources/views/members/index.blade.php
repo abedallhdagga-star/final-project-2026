@@ -28,7 +28,7 @@
         <form method="GET" action="{{ route('members.index') }}" class="filters" role="search">
             <div>
                 <label for="q">الاسم أو الجوال أو رقم العضوية</label>
-                <input type="search" id="q" name="q" value="{{ $q }}" maxlength="{{ \App\Support\MemberSearch::MAX_LENGTH }}"
+                <input type="search" id="q" name="q" dir="auto" value="{{ $q }}" maxlength="{{ \App\Support\MemberSearch::MAX_LENGTH }}"
                        placeholder="مثال: أحمد، 0599، ‎#000123" style="min-width: 280px;">
             </div>
             <div>
@@ -75,14 +75,14 @@
                 @forelse($members as $member)
                     @php $unpaid = \App\Support\Money::cents($member->unpaid_cents); @endphp
                     <tr class="{{ $member->trashed() ? 'row-muted' : '' }}">
-                        <td dir="ltr" style="text-align: right;">{{ $member->membershipNumber() }}</td>
+                        <td><bdi dir="ltr">{{ $member->membershipNumber() }}</bdi></td>
                         <td>
-                            {{ $member->name }}
+                            <bdi>{{ $member->name }}</bdi>
                             @if($member->trashed())
                                 <span class="badge">محذوف</span>
                             @endif
                         </td>
-                        <td dir="ltr" style="text-align: right;">{{ $member->phone }}</td>
+                        <td><bdi dir="ltr">{{ $member->phone }}</bdi></td>
                         <td><span class="{{ $member->isActive() ? 'text-success' : 'text-danger' }}">{{ $member->statusLabel() }}</span></td>
                         <td class="num">
                             @if($unpaid > 0)

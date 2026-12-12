@@ -251,7 +251,7 @@ class InvoiceCancellationTest extends TestCase
         $this->actingAs($this->admin)->get(route('dashboard'))
             ->assertDontSee('action="'.route('payments.cancel', $invoice).'"', false)
             ->assertDontSee('action="'.route('payments.pay', $invoice).'"', false)
-            ->assertSee('ملغاة في 2026-12-10 10:00 بواسطة الكاشير')
-            ->assertSee('السبب: تراجع العضو');
+            ->assertSeeText('ملغاة في 2026-12-10 10:00 بواسطة الكاشير')
+            ->assertSeeText('السبب: تراجع العضو');
     }
 }

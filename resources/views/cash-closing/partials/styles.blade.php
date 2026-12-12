@@ -23,12 +23,15 @@
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; margin-bottom: 28px; }
         .card { background: var(--surface); padding: 20px; border-radius: 12px; border: 1px solid var(--border); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); }
         table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); margin-bottom: 28px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); }
-        th, td { padding: 12px 14px; border-bottom: 1px solid var(--border); text-align: right; font-size: 14px; }
+        th, td { padding: 12px 14px; border-bottom: 1px solid var(--border); text-align: start; font-size: 14px; }
         tbody tr:last-child td { border-bottom: none; }
         tbody tr:hover { background: var(--surface-muted); }
         th { background: var(--surface-muted); color: var(--text-muted); font-weight: 600; }
         input, select, button { font-family: inherit; font-size: 14px; padding: 7px 12px; margin: 4px 0; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
         input:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+        /* Name/notes fields are dir="auto": typed text takes its own direction, and an
+           empty field keeps the page direction (dir="auto" alone turns it LTR). */
+        input[dir="auto"], textarea[dir="auto"] { direction: inherit; unicode-bidi: plaintext; }
         input[type="checkbox"] { accent-color: var(--primary); }
         button { background: var(--primary); color: #fff; border: none; cursor: pointer; transition: background-color .15s ease; }
         button:hover { background: var(--primary-hover); }
@@ -38,7 +41,7 @@
         .btn-success:hover { background: var(--success-hover); }
         .btn-danger { background: var(--danger); }
         .btn-danger:hover { background: #b91c1c; }
-        .row-edit { display: inline-block; margin-left: 4px; vertical-align: middle; }
+        .row-edit { display: inline-block; margin-inline-end: 4px; vertical-align: middle; }
         .row-edit summary { cursor: pointer; color: var(--primary-hover); padding: 7px 4px; }
         .row-edit[open] { display: block; margin-bottom: 6px; }
         textarea { font-family: inherit; font-size: 14px; padding: 7px 12px; margin: 4px 0; border-radius: 8px; border: 1px solid var(--border-strong); width: 100%; box-sizing: border-box; }
@@ -49,7 +52,7 @@
         .alert-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; padding: 12px 14px; border-radius: 10px; margin-bottom: 18px; }
         .text-danger { color: var(--danger); font-weight: bold; }
         .text-success { color: var(--success); font-weight: bold; }
-        .inline-form { display: inline-block; margin-left: 4px; }
+        .inline-form { display: inline-block; margin-inline-end: 4px; }
         .audit-note { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
         .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
         .topbar h2 { margin: 0; }
@@ -67,14 +70,19 @@
         .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 24px; }
         .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
         .stat .label { color: var(--text-muted); font-size: 13px; }
+        /* Amounts stay LTR inside; the card value starts at the page's start side (right in Arabic, left in English). */
         .stat .value { font-size: 22px; font-weight: bold; margin-top: 4px; direction: ltr; text-align: right; }
+        [dir="ltr"] .stat .value { text-align: left; }
+        .stat .value.text { direction: inherit; text-align: start; }
         .stat .hint { color: var(--text-muted); font-size: 12px; }
         .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
         .filters label { display: block; font-size: 13px; color: var(--text-muted); }
         .note { background: var(--surface-muted); border: 1px solid var(--border); padding: 10px 14px; border-radius: 10px; font-size: 13px; color: var(--text-muted); margin-bottom: 18px; }
         .alert-warn { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; padding: 12px 14px; border-radius: 10px; margin-bottom: 18px; }
         .alert-warn ul { margin: 6px 0 0; padding-inline-start: 20px; }
+        /* Numbers stay LTR inside; the column is aligned left in Arabic (as before) and right in English. */
         td.num, th.num { text-align: left; direction: ltr; font-variant-numeric: tabular-nums; }
+        [dir="ltr"] td.num, [dir="ltr"] th.num { text-align: right; }
         tfoot td { font-weight: bold; background: var(--surface-muted); }
         .section-title { margin: 8px 0 10px; }
         a.btn-link { display: inline-block; padding: 7px 12px; margin: 4px 0; border-radius: 8px; text-decoration: none; font-size: 14px; }

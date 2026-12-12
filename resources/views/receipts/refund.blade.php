@@ -31,14 +31,14 @@
             <tr><th>الدفعة الأصلية</th><td><span class="ltr">{{ ReceiptNumber::payment($payment->id) }}</span></td></tr>
             <tr>
                 <th>المشترك</th>
-                <td>{{ $member->name }}@if($member->trashed()) <span class="badge">محذوف</span>@endif</td>
+                <td><bdi>{{ $member->name }}</bdi>@if($member->trashed()) <span class="badge">محذوف</span>@endif</td>
             </tr>
             <tr><th>رقم العضوية</th><td><span class="ltr">{{ $member->membershipNumber() }}</span></td></tr>
-            <tr><th>البيان الأصلي</th><td>{{ filled($payment->notes) ? $payment->notes : '-' }}</td></tr>
+            <tr><th>البيان الأصلي</th><td><bdi>{{ filled($payment->notes) ? $payment->notes : '-' }}</bdi></td></tr>
             @if($discount)
                 {{-- From the payment's own snapshot, as it was when issued (phase 11-3). --}}
                 <tr><th>السعر الأصلي</th><td><span class="ltr">{{ $money($discount['list_cents']) }}</span> {{ Currency::label() }}</td></tr>
-                <tr><th>الخصم</th><td>{{ $discount['name'] }} (<span class="ltr">{{ $discount['value_label'] }}</span>)</td></tr>
+                <tr><th>الخصم</th><td><bdi>{{ $discount['name'] }}</bdi> (<span class="ltr">{{ $discount['value_label'] }}</span>)</td></tr>
                 <tr><th>قيمة الخصم</th><td><span class="ltr">{{ $money($discount['discount_cents']) }}</span> {{ Currency::label() }}</td></tr>
                 <tr>
                     <th>صافي المبلغ المدفوع</th>
@@ -76,10 +76,10 @@
             </tr>
             {{-- Old refunds have no method or drawer: shown as not recorded, never the payment's method. --}}
             <tr><th>وسيلة الاسترداد</th><td>{{ $methodLabel($refund->refund_method) ?? $notRecorded.' (استرداد قديم)' }}</td></tr>
-            <tr><th>من صندوق</th><td>{{ $refund->refunded_from_user_id ? ($refund->refundedFrom?->name ?? $notRecorded) : $notRecorded.' (استرداد قديم)' }}</td></tr>
-            <tr><th>سجّل الاسترداد</th><td>{{ $refund->refundedBy?->name ?? $notRecorded }}</td></tr>
+            <tr><th>من صندوق</th><td>@if($refund->refunded_from_user_id && $refund->refundedFrom)<bdi>{{ $refund->refundedFrom->name }}</bdi>@else{{ $refund->refunded_from_user_id ? $notRecorded : $notRecorded.' (استرداد قديم)' }}@endif</td></tr>
+            <tr><th>سجّل الاسترداد</th><td>@if($refund->refundedBy)<bdi>{{ $refund->refundedBy->name }}</bdi>@else{{ $notRecorded }}@endif</td></tr>
             <tr><th>وقت الاسترداد</th><td><span class="ltr">{{ BusinessDay::local($refund->refunded_at)->format('Y-m-d H:i') }}</span></td></tr>
-            <tr><th>سبب الاسترداد</th><td>{{ $refund->reason }}</td></tr>
+            <tr><th>سبب الاسترداد</th><td><bdi>{{ $refund->reason }}</bdi></td></tr>
         </tbody>
     </table>
 @endsection

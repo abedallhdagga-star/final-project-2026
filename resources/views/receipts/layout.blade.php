@@ -26,8 +26,8 @@
         .receipt .kind { font-size: 1.15em; font-weight: bold; margin-top: 2px; }
         .receipt .number { font-size: 1.05em; }
         .receipt table { width: 100%; border-collapse: collapse; }
-        .receipt th, .receipt td { text-align: right; vertical-align: top; padding: 4px 0; border-bottom: 1px dashed #c4c4c4; }
-        .receipt th { font-weight: normal; color: #444; width: 42%; padding-left: 8px; }
+        .receipt th, .receipt td { text-align: start; vertical-align: top; padding: 4px 0; border-bottom: 1px dashed #c4c4c4; }
+        .receipt th { font-weight: normal; color: #444; width: 42%; padding-inline-end: 8px; }
         .receipt td { font-weight: bold; }
         .receipt .amount td { font-size: 1.2em; }
         .receipt .notice { border: 1px solid #111; padding: 6px 8px; margin: 10px 0; font-size: 0.95em; }
@@ -69,7 +69,7 @@
     <main class="receipt">
         <header>
             @if(filled(config('app.receipt_business_name')))
-                <div class="business">{{ config('app.receipt_business_name') }}</div>
+                <div class="business"><bdi>{{ config('app.receipt_business_name') }}</bdi></div>
             @endif
             <div class="kind">@yield('kind')</div>
             <div class="number">رقم الإيصال: <span class="ltr">@yield('number')</span></div>
