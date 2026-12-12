@@ -288,7 +288,7 @@ class FinancialReportDiscountTest extends TestCase
             ->assertSee('إجمالي الخصومات')
             ->assertSee('إجمالي المسدد (بعد الخصم)')
             ->assertSee('المسدد (بعد الخصم)')
-            ->assertSee(ReportController::DISCOUNT_NOTE)
+            ->assertSee(ReportController::discountNote())
             ->assertSee(Money::display(49000))
             ->assertSee(Money::display(4600))
             ->assertSee(Money::display(44400))
@@ -313,11 +313,11 @@ class FinancialReportDiscountTest extends TestCase
         $this->assertSame(['ذهبية', ...$expected(array_column($report['by_plan'], null, 'key')[$gold->id])], $byFirst['ذهبية']);
         $this->assertSame(['فضية', ...$expected(array_column($report['by_plan'], null, 'key')[$silver->id])], $byFirst['فضية']);
         foreach ($report['by_method'] as $row) {
-            $label = ReportController::METHOD_LABELS[$row['key']];
+            $label = ReportController::methodLabel($row['key']);
             $this->assertSame([$label, ...$expected($row)], $byFirst[$label]);
         }
-        $this->assertSame(['ملاحظة', ReportController::DISCOUNT_NOTE], array_values(array_filter($rows, fn ($r) => $r === ['ملاحظة', ReportController::DISCOUNT_NOTE]))[0]);
-        $this->assertSame([ReportController::DISCOUNT_MISMATCH_LABEL, '0'], $byFirst[ReportController::DISCOUNT_MISMATCH_LABEL]);
+        $this->assertSame(['ملاحظة', ReportController::discountNote()], array_values(array_filter($rows, fn ($r) => $r === ['ملاحظة', ReportController::discountNote()]))[0]);
+        $this->assertSame([ReportController::discountMismatchLabel(), '0'], $byFirst[ReportController::discountMismatchLabel()]);
     }
 
     public function test_csv_keeps_formula_protection_and_numeric_money_with_discounts(): void

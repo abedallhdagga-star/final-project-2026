@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Payment;
 use App\Services\FinancialReportService;
 use App\Support\BusinessDay;
 use App\Support\Money;
@@ -22,14 +23,53 @@ class ReportController extends Controller
     /** Longest range, in years, per report type. */
     public const MAX_YEARS = ['day' => 1, 'month' => 10, 'year' => 10];
 
-    public const TYPE_LABELS = ['day' => 'يومي', 'month' => 'شهري', 'year' => 'سنوي'];
+    /** The report types, in the order the filter offers them. */
+    public const TYPES = ['day', 'month', 'year'];
+
+    /**
+     * Arabic payment method labels, kept only for the printable receipts
+     * until they are translated (phase E-8). The reports page and CSV use
+     * methodLabel(), which follows the language.
+     */
+    public const METHOD_LABELS = ['cash' => 'نقداً', 'card' => 'بطاقة', 'transfer' => 'تحويل بنكي', '' => 'بدون طريقة دفع'];
+
+    /** @return array<string, string> type => label in the current language */
+    public static function typeLabels(): array
+    {
+        return array_combine(self::TYPES, array_map(self::typeLabel(...), self::TYPES));
+    }
+
+    public static function typeLabel(string $type): string
+    {
+        return __('reports.types.'.$type);
+    }
+
+    /** A payment method label in the current language ('' = no method). */
+    public static function methodLabel(string $method): string
+    {
+        return Payment::methodLabel($method);
+    }
 
     /** Shown on the page and in the CSV (phase 11-4). */
-    public const DISCOUNT_NOTE = 'السعر الأصلي والخصومات مأخوذة من نسخة الخصم المحفوظة مع كل فاتورة وقت إصدارها، وتُحسب بتاريخ سداد الفاتورة. الفواتير التي لا تحمل خصماً، ومنها الفواتير القديمة، يُحسب سعرها الأصلي مساوياً لمبلغها. المسدد هو المبلغ بعد الخصم، والاسترداد لا يعكس الخصم.';
+    public static function discountNote(): string
+    {
+        return __('reports.note.discounts');
+    }
 
-    public const DISCOUNT_MISMATCH_LABEL = 'دفعات مسددة بنسخة خصم لا تطابق الفاتورة (مبلغها محسوب في المسدد، وخصمها غير محسوب)';
+    public static function discountMismatchLabel(): string
+    {
+        return __('reports.discount_alert.mismatch');
+    }
 
-    public const METHOD_LABELS = ['cash' => 'نقداً', 'card' => 'بطاقة', 'transfer' => 'تحويل بنكي', '' => 'بدون طريقة دفع'];
+    /** A by-plan row's name: the plan's current (stored) name, never translated. */
+    public static function planLabel(array $row): string
+    {
+        if ($row['key'] === FinancialReportService::NO_PLAN) {
+            return __('reports.table.no_plan');
+        }
+
+        return $row['name'] ?? __('reports.table.plan_number', ['id' => $row['key']]);
+    }
 
     public function __construct(
         private readonly FinancialReportService $reports
@@ -73,71 +113,73 @@ class ReportController extends Controller
     /**
      * The CSV rows. Text cells go through csvText() against formula
      * injection; money cells are plain decimal numbers (e.g. -12.50) and
-     * counts are integers, so they stay numeric in a spreadsheet.
+     * counts are integers, so they stay numeric in a spreadsheet. Labels
+     * follow the current language; dates stay Y-m-d and plan names stay as
+     * stored.
      *
      * @return iterable<list<string|int>>
      */
     public static function csvRows(array $report): iterable
     {
         $t = fn (?string $s) => self::csvText($s ?? '');
+        $l = fn (string $key) => self::csvText(__('reports.csv.'.$key));
         $m = fn (int $cents) => Money::format($cents);
 
-        yield [$t('التقرير المالي'), $t(self::TYPE_LABELS[$report['granularity']])];
-        yield [$t('من'), $report['from'], $t('إلى'), $report['to']];
-        yield [$t('المنطقة الزمنية'), $t($report['timezone'])];
-        yield [$t('ملاحظة'), $t('أسماء الباقات هي أسماؤها الحالية؛ تغيير اسم باقة قد يغيّر الاسم الظاهر في التقارير السابقة دون أن يغيّر المبالغ.')];
-        yield [$t('ملاحظة'), $t(self::DISCOUNT_NOTE)];
+        yield [$l('title'), $t(self::typeLabel($report['granularity']))];
+        yield [$l('from'), $report['from'], $l('to'), $report['to']];
+        yield [$l('timezone'), $t($report['timezone'])];
+        yield [$l('note'), $l('plan_names')];
+        yield [$l('note'), $t(self::discountNote())];
         yield [];
 
         // The discount columns come before the paid (net) amount: list
         // price − discounts = paid.
         $paid = fn (array $r) => [$r['paid_count'], $r['discounted_count'], $m($r['list_cents']), $m($r['discount_cents']), $m($r['paid_cents'])];
-        $paidHeader = ['عدد الدفعات المسددة', 'عدد الدفعات بخصم', 'السعر الأصلي', 'الخصومات', 'المسدد (بعد الخصم)'];
+        $paidHeader = ['paid_count', 'discounted_count', 'list', 'discounts', 'paid'];
 
-        yield array_map($t, ['الفترة', ...$paidHeader, 'عدد الاستردادات', 'الاستردادات', 'الصافي', 'عدد الفواتير الملغاة', 'مبلغ الفواتير الملغاة']);
+        yield array_map($l, ['period', ...$paidHeader, 'refund_count', 'refunds', 'net', 'cancelled_count', 'cancelled_amount']);
         foreach ($report['periods'] as $p) {
             yield [$p['key'], ...$paid($p), $p['refund_count'], $m($p['refund_cents']), $m($p['net_cents']), $p['cancelled_count'], $m($p['cancelled_cents'])];
         }
         $tot = $report['totals'];
-        yield [$t('الإجمالي'), ...$paid($tot), $tot['refund_count'], $m($tot['refund_cents']), $m($tot['net_cents']), $tot['cancelled_count'], $m($tot['cancelled_cents'])];
+        yield [$l('total'), ...$paid($tot), $tot['refund_count'], $m($tot['refund_cents']), $m($tot['net_cents']), $tot['cancelled_count'], $m($tot['cancelled_cents'])];
         yield [];
 
-        yield array_map($t, ['غير المدفوع', 'عدد الفواتير', 'المبلغ']);
-        yield [$t('المستحق حالياً'), $report['unpaid_now']['count'], $m($report['unpaid_now']['cents'])];
-        yield [$t('صادرة في الفترة وما زالت غير مدفوعة'), $report['unpaid_issued']['count'], $m($report['unpaid_issued']['cents'])];
+        yield array_map($l, ['unpaid', 'invoice_count', 'amount']);
+        yield [$l('unpaid_now'), $report['unpaid_now']['count'], $m($report['unpaid_now']['cents'])];
+        yield [$l('unpaid_issued'), $report['unpaid_issued']['count'], $m($report['unpaid_issued']['cents'])];
         yield [];
 
-        $breakdownHeader = [...$paidHeader, 'عدد الاستردادات', 'الاستردادات', 'الصافي'];
-        yield array_map($t, ['الباقة', ...$breakdownHeader]);
+        $breakdownHeader = [...$paidHeader, 'refund_count', 'refunds', 'net'];
+        yield array_map($l, ['plan', ...$breakdownHeader]);
         foreach ($report['by_plan'] as $row) {
-            $name = $row['key'] === FinancialReportService::NO_PLAN ? 'بدون باقة' : ($row['name'] ?? 'باقة #'.$row['key']);
-            yield [$t($name), ...$paid($row), $row['refund_count'], $m($row['refund_cents']), $m($row['net_cents'])];
+            yield [$t(self::planLabel($row)), ...$paid($row), $row['refund_count'], $m($row['refund_cents']), $m($row['net_cents'])];
         }
         yield [];
 
-        yield array_map($t, ['طريقة الدفع', ...$breakdownHeader]);
+        yield array_map($l, ['method', ...$breakdownHeader]);
         foreach ($report['by_method'] as $row) {
-            yield [$t(self::METHOD_LABELS[$row['key']] ?? $row['key']), ...$paid($row), $row['refund_count'], $m($row['refund_cents']), $m($row['net_cents'])];
+            yield [$t(self::methodLabel($row['key'])), ...$paid($row), $row['refund_count'], $m($row['refund_cents']), $m($row['net_cents'])];
         }
         yield [];
 
-        yield array_map($t, ['سجلات مستبعدة من الحساب', 'العدد']);
+        yield array_map($l, ['excluded', 'count']);
         foreach (self::anomalyLabels() as $key => $label) {
             yield [$t($label), $report['anomalies'][$key]];
         }
         yield [];
 
-        yield array_map($t, ['تنبيهات الخصومات', 'العدد']);
-        yield [$t(self::DISCOUNT_MISMATCH_LABEL), $report['discount_mismatches']];
+        yield array_map($l, ['discount_alerts', 'count']);
+        yield [$t(self::discountMismatchLabel()), $report['discount_mismatches']];
     }
 
-    /** @return array<string, string> */
+    /** @return array<string, string> anomaly key => label in the current language */
     public static function anomalyLabels(): array
     {
         return [
-            'legacy_refunded' => 'دفعات قديمة بحالة "مسترد" (حالة لم تعد مستخدمة)',
-            'paid_without_date' => 'دفعات مسددة بدون تاريخ سداد',
-            'refunds_of_excluded' => 'استردادات على دفعات مستبعدة',
+            'legacy_refunded' => __('reports.anomalies.legacy_refunded'),
+            'paid_without_date' => __('reports.anomalies.paid_without_date'),
+            'refunds_of_excluded' => __('reports.anomalies.refunds_of_excluded'),
         ];
     }
 
@@ -160,11 +202,11 @@ class ReportController extends Controller
     private function filters(Request $request): array
     {
         $messages = [
-            'type.in' => 'نوع التقرير غير صالح.',
-            'from.date_format' => 'تاريخ البداية غير صالح، استخدم الصيغة سنة-شهر-يوم.',
-            'to.date_format' => 'تاريخ النهاية غير صالح، استخدم الصيغة سنة-شهر-يوم.',
-            'from.after_or_equal' => 'تاريخ البداية يجب أن يكون في 2000 أو بعدها.',
-            'to.before_or_equal' => 'تاريخ النهاية يجب أن يكون في 2100 أو قبلها.',
+            'type.in' => __('reports.validation.type_in'),
+            'from.date_format' => __('reports.validation.from_format'),
+            'to.date_format' => __('reports.validation.to_format'),
+            'from.after_or_equal' => __('reports.validation.from_min'),
+            'to.before_or_equal' => __('reports.validation.to_max'),
         ];
 
         $validated = Validator::make($request->query(), [
@@ -188,14 +230,14 @@ class ReportController extends Controller
             };
 
         if ($to < $from) {
-            throw ValidationException::withMessages(['to' => 'تاريخ النهاية يجب ألا يكون قبل تاريخ البداية.']);
+            throw ValidationException::withMessages(['to' => __('reports.validation.to_before_from')]);
         }
 
         $years = self::MAX_YEARS[$type];
         if ($to >= $from->addYears($years)) {
             throw ValidationException::withMessages(['to' => $type === 'day'
-                ? 'لا يمكن أن يتجاوز التقرير اليومي سنة واحدة. اختر فترة أقصر أو استخدم التقرير الشهري.'
-                : 'لا يمكن أن يتجاوز التقرير الشهري أو السنوي عشر سنوات. اختر فترة أقصر.']);
+                ? __('reports.validation.daily_too_long')
+                : __('reports.validation.long_too_long')]);
         }
 
         return [$type, $from->format('Y-m-d'), $to->format('Y-m-d')];
