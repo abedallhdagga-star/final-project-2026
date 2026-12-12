@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>تغيير كلمة المرور</title>
+    <title>{{ __('auth.password.title') }}</title>
     <meta name="color-scheme" content="light">
     <style>
         @include('partials.styles')
@@ -18,17 +18,17 @@
 <body>
 
     <div class="topbar">
-        <h2>تغيير كلمة المرور</h2>
+        <h2>{{ __('auth.password.title') }}</h2>
         <div class="user-box">
             <span><bdi>{{ auth()->user()->name }}</bdi></span>
-            <span class="badge">{{ auth()->user()->roleLabel() }}</span>
+            <span class="badge">{{ __('common.roles.'.auth()->user()->role) }}</span>
             @unless($mustChange)
-                <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
+                <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">{{ __('common.nav.dashboard') }}</a>
             @endunless
             @include('partials.locale-switch')
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
                 @csrf
-                <button class="btn-plain" type="submit">تسجيل الخروج</button>
+                <button class="btn-plain" type="submit">{{ __('common.nav.logout') }}</button>
             </form>
         </div>
     </div>
@@ -46,22 +46,22 @@
     @endif
 
     @if($mustChange)
-        <div class="alert-error">عُيّنت لك كلمة مرور من المدير. يجب اختيار كلمة مرور جديدة قبل متابعة العمل.</div>
+        <div class="alert-error">{{ __('auth.password.must_change') }}</div>
     @endif
 
     <div class="card" style="max-width: 420px">
         <form method="POST" action="{{ route('account.password.update') }}" class="form-row">
             @csrf
             @method('PUT')
-            <label for="current_password">كلمة المرور الحالية</label>
+            <label for="current_password">{{ __('auth.password.current') }}</label>
             <input id="current_password" type="password" name="current_password" required autocomplete="current-password">
-            <label for="password">كلمة المرور الجديدة (10 أحرف على الأقل)</label>
+            <label for="password">{{ __('auth.password.new', ['min' => \App\Services\StaffService::MIN_PASSWORD_LENGTH]) }}</label>
             <input id="password" type="password" name="password" required minlength="10" autocomplete="new-password">
-            <label for="password_confirmation">تأكيد كلمة المرور الجديدة</label>
+            <label for="password_confirmation">{{ __('auth.password.confirm') }}</label>
             <input id="password_confirmation" type="password" name="password_confirmation" required minlength="10" autocomplete="new-password">
-            <button type="submit">تغيير كلمة المرور</button>
+            <button type="submit">{{ __('auth.password.submit') }}</button>
         </form>
-        <div class="audit-note">بعد التغيير تنتهي جلساتك على الأجهزة الأخرى.</div>
+        <div class="audit-note">{{ __('auth.password.sessions_note') }}</div>
     </div>
 </body>
 </html>

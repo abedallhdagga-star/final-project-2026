@@ -24,7 +24,7 @@ class EnsureAccountIsActive
             $request->session()->regenerateToken();
 
             return redirect()->route('login')
-                ->withErrors(['email' => 'تم تعطيل هذا الحساب. تواصل مع المدير.']);
+                ->withErrors(['email' => __('auth.login.deactivated')]);
         }
 
         return $next($request);

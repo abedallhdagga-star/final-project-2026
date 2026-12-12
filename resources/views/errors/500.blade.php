@@ -1,5 +1,5 @@
 @extends('errors.layout')
 
 @section('code', '500')
-@section('title', 'حدث خطأ غير متوقع')
-@section('message', 'لم تتم العملية بسبب خطأ داخلي، وتم تسجيله للمراجعة. حاول مرة أخرى، وإذا تكرر الخطأ تواصل مع مدير النظام.')
+@section('title', __('errors.500.title'))
+@section('message', __('errors.500.message'))

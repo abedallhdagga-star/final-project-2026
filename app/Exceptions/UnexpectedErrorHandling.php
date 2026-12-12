@@ -22,7 +22,11 @@ use Throwable;
  */
 class UnexpectedErrorHandling
 {
-    public const MESSAGE = 'حدث خطأ غير متوقع أثناء تنفيذ العملية. يرجى المحاولة مرة أخرى، وإذا استمرت المشكلة تواصل مع المسؤول.';
+    /** The fixed message the user sees, in the current language (errors.unexpected). */
+    public static function message(): string
+    {
+        return __('errors.unexpected');
+    }
 
     /**
      * Request fields that are safe to copy into the log: ids only.
@@ -90,7 +94,7 @@ class UnexpectedErrorHandling
 
         return back()
             ->withInput($request->except(['password', 'password_confirmation', '_token', 'idempotency_key']))
-            ->withErrors(['error' => self::MESSAGE]);
+            ->withErrors(['error' => self::message()]);
     }
 
     private static function isExpected(Throwable $e): bool
