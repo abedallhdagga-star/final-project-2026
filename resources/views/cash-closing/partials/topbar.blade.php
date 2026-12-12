@@ -19,6 +19,7 @@
             @can('view-reports')
                 <a class="btn-plain topbar-link" href="{{ route('reports.index') }}">التقارير المالية</a>
             @endcan
+            @include('partials.locale-switch')
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
                 @csrf
                 <button class="btn-plain" type="submit">تسجيل الخروج</button>

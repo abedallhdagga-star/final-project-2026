@@ -337,8 +337,10 @@ class MemberDetailsTest extends TestCase
         ] as $action) {
             $this->assertStringNotContainsString('action="'.$action.'"', $content);
         }
-        // The only form is the sign-out button.
-        $this->assertSame(1, substr_count($content, '<form'));
+        // The only forms are the sign-out and language switch buttons in the top bar.
+        $this->assertSame(2, substr_count($content, '<form'));
+        $this->assertSame(1, substr_count($content, 'action="'.route('logout').'"'));
+        $this->assertSame(1, substr_count($content, 'action="'.route('locale.update').'"'));
 
         // A cashier still cannot refund or cancel a subscription directly.
         $this->actingAs($this->cashier)->post(route('payments.refunds.store', $h['paid']), ['amount' => '1.00', 'reason' => 'x'])->assertForbidden();

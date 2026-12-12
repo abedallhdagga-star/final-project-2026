@@ -12,8 +12,9 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use LogicException;
 
-// role, is_active, must_change_password and deactivated_* are not
-// fillable: only StaffService (and staff:create) set them explicitly.
+// role, is_active, must_change_password, deactivated_* and locale are not
+// fillable: only StaffService (and staff:create) set them explicitly, and
+// LocaleController sets locale for the signed-in account itself.
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable

@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\CashClosingController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DiscountController;
+use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PlanController;
@@ -15,6 +16,13 @@ use App\Http\Controllers\StaffController;
 use App\Http\Controllers\SubscriptionAlertController;
 use App\Http\Controllers\SubscriptionController;
 use Illuminate\Support\Facades\Route;
+
+// Interface language switch (phase E-3): open to guests and to every
+// signed-in account (also during a forced password change), so it sits
+// outside the auth group. POST only, CSRF protected, rate limited, no Gate.
+Route::post('/locale', [LocaleController::class, 'update'])
+    ->middleware('throttle:locale')
+    ->name('locale.update');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'create'])->name('login');

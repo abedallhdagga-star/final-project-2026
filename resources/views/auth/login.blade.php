@@ -16,11 +16,15 @@
         .remember { display: flex; align-items: center; gap: 6px; color: #1e293b; }
         button { width: 100%; margin-top: 18px; font-family: inherit; font-size: 15px; padding: 10px; border-radius: 8px; border: none; background: #3b82f6; color: #fff; cursor: pointer; }
         button:hover { background: #2563eb; }
+        .locale-switch { display: flex; justify-content: flex-end; margin: -8px 0 8px; }
+        .locale-switch button { width: auto; margin: 0; padding: 5px 14px; font-size: 14px; background: #fff; color: #1e293b; border: 1px solid #d6dee8; }
+        .locale-switch button:hover { background: #f5f8fc; }
         .alert-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
     </style>
 </head>
 <body>
     <div class="card">
+        @include('partials.locale-switch', ['class' => 'locale-switch'])
         <h2>تسجيل دخول الموظفين</h2>
 
         @if($errors->any())

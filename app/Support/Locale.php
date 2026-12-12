@@ -12,6 +12,9 @@ final class Locale
     /** Languages written right to left. */
     private const RTL = ['ar'];
 
+    /** Each language's name written in that language (shown on the switch button). */
+    private const NATIVE_NAMES = ['ar' => 'العربية', 'en' => 'English'];
+
     /** @return list<string> The supported locales, e.g. ['ar', 'en']. */
     public static function supported(): array
     {
@@ -48,5 +51,28 @@ final class Locale
     public static function dir(?string $locale = null): string
     {
         return self::isRtl($locale) ? 'rtl' : 'ltr';
+    }
+
+    /** $locale's name in its own language, e.g. "English" or "العربية". */
+    public static function nativeName(string $locale): string
+    {
+        return self::NATIVE_NAMES[$locale] ?? $locale;
+    }
+
+    /**
+     * The language the switch button offers: the first supported locale
+     * other than $current (default: the current one).
+     */
+    public static function other(?string $current = null): string
+    {
+        $current ??= app()->getLocale();
+
+        foreach (self::supported() as $locale) {
+            if ($locale !== $current) {
+                return $locale;
+            }
+        }
+
+        return self::default();
     }
 }

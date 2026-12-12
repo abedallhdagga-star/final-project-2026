@@ -182,8 +182,10 @@ class SubscriptionAlertPageTest extends TestCase
 
         $this->assertStringNotContainsString(route('subscriptions.renew', $sub), $html);
         $this->assertStringNotContainsString('method="POST" action="'.url('/subscriptions'), $html);
-        // Only the filter (GET) and the sign-out form in the top bar.
-        $this->assertSame(1, substr_count($html, 'method="POST"'));
+        // Only the filter (GET), and the sign-out and language switch forms in the top bar.
+        $this->assertSame(2, substr_count($html, 'method="POST"'));
+        $this->assertSame(1, substr_count($html, 'method="POST" action="'.route('logout').'"'));
+        $this->assertSame(1, substr_count($html, 'method="POST" action="'.route('locale.update').'"'));
         $this->assertSame(1, substr_count($html, 'method="GET"'));
     }
 
