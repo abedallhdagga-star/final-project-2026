@@ -49,4 +49,7 @@ return [
         'ar' => 'العربية',
         'en' => 'English',
     ],
+
+    // LocaleController: a language outside Locale::supported().
+    'locale_unsupported' => 'The selected language is not supported.',
 ];

@@ -26,7 +26,7 @@ class LocaleController extends Controller
         $validator = Validator::make($request->only('locale'), [
             'locale' => ['required', 'string', Rule::in(Locale::supported())],
         ], [
-            'locale.*' => 'اللغة المحددة غير مدعومة.',
+            'locale.*' => __('common.locale_unsupported'),
         ]);
 
         // Not $request->validate(): its redirect goes to url()->previous(),
