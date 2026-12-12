@@ -8,11 +8,33 @@ use App\Models\Plan;
 use App\Models\Subscription;
 use App\Support\BusinessDay;
 use Illuminate\Database\Seeder;
+use RuntimeException;
 
+/**
+ * Demo data for local development and the tests only. Its members,
+ * subscriptions and invoices can never be deleted (permanent financial
+ * records), and its plans are matched by duration, so outside these
+ * environments it refuses before writing anything, whatever the caller
+ * (db:seed --class, --force, migrate --seed).
+ */
 class WorkspaceSeeder extends Seeder
 {
+    /** The only environments where demo data may be written. */
+    public const ENVIRONMENTS = ['local', 'testing'];
+
+    public static function allowedIn(string $environment): bool
+    {
+        return in_array($environment, self::ENVIRONMENTS, true);
+    }
+
     public function run(): void
     {
+        $environment = app()->environment();
+        if (! self::allowedIn($environment)) {
+            throw new RuntimeException("WorkspaceSeeder refused in the \"{$environment}\" environment: demo data is only seeded in "
+                .implode(' and ', self::ENVIRONMENTS).'. Nothing was written. Create the first admin with "php artisan staff:create <email> --role=admin".');
+        }
+
         $today = BusinessDay::today();
 
         $dailyPlan = Plan::updateOrCreate(
