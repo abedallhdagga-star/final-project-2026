@@ -25,6 +25,7 @@
             @unless($mustChange)
                 <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
             @endunless
+            @include('partials.locale-switch')
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
                 @csrf
                 <button class="btn-plain" type="submit">تسجيل الخروج</button>

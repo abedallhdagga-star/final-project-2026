@@ -29,6 +29,10 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('staff-writes', fn (Request $request) => Limit::perMinute(60)
             ->by($request->user()?->id ?: $request->ip()));
+
+        // The language switch (POST /locale), for guests too.
+        RateLimiter::for('locale', fn (Request $request) => Limit::perMinute(20)
+            ->by($request->user()?->id ?: $request->ip()));
     }
 
     /**

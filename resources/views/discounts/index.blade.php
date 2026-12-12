@@ -27,6 +27,7 @@
             <span><bdi>{{ auth()->user()->name }}</bdi></span>
             <span class="badge">{{ auth()->user()->roleLabel() }}</span>
             <a class="btn-plain topbar-link" href="{{ route('dashboard') }}">لوحة التحكم</a>
+            @include('partials.locale-switch')
             <form class="inline-form" method="POST" action="{{ route('logout') }}">
                 @csrf
                 <button class="btn-plain" type="submit">تسجيل الخروج</button>
