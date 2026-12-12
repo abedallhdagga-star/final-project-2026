@@ -12,7 +12,7 @@ How to test changes in this project. The human-readable policy is `docs/developm
 - **Never claim a test passed unless you ran it and saw the result.** Report the exact command and the summary line (format only: `Tests: N passed (M assertions)`).
 - If a command cannot run (missing `vendor/`, PHP extension, database), say so and why. Do not guess the result.
 - Do not skip, delete, weaken or mark tests incomplete to get a green run.
-- Do not change application code (`app/`, `bootstrap/`, `routes/`, `resources/`, `database/`, `config/`, `lang/`) to make a test pass without the owner's approval. If a test reveals a bug, report it.
+- Tests are written only under `tests/`. Do not change application code (`app/`, `bootstrap/`, `routes/`, `resources/`, `database/`, `config/`, `lang/`) to make a test pass. If a test needs an application change or reveals a bug, stop and report it; only the main session changes application code, after the owner approves.
 
 ## Stack
 
@@ -51,12 +51,13 @@ Tests that already cover a case are reused, not duplicated.
 php artisan test --filter=SomeTest                  # the test you are writing
 php artisan test tests/Feature/Area/SomeTest.php    # one file
 php artisan test                                    # full suite before finishing
-vendor/bin/pint --dirty                             # only if PHP files changed
+vendor/bin/pint tests/Feature/Area/SomeTest.php    # format only the test files you changed
 ```
 
-`pint --dirty` formats every uncommitted PHP file. If `git status` shows changes that are not yours, run `vendor/bin/pint <your paths>` instead.
+Do not use `vendor/bin/pint --dirty` here: it formats every uncommitted PHP file, including application files that are not yours.
 
-- Use `composer test` when config may be cached (it runs `config:clear` first).
+- `php artisan test` writes only gitignored caches (`.phpunit.result.cache`, compiled views under `storage/framework/views`, logs). It uses the in-memory SQLite from `phpunit.xml` only when `DB_CONNECTION`, `DB_DATABASE` and `DB_URL` are not already set in the environment; check that before running, so `RefreshDatabase` never rebuilds a real database.
+- `composer test` runs `config:clear` first, which deletes `bootstrap/cache/config.php`. The main session may use it when config may be cached; the `test-engineer` agent uses `php artisan test` instead.
 - While fixing failures, re-run only the failing tests; run the full suite once at the end.
 - The concurrency group (`CONCURRENCY_TESTS=1 ... php artisan test --group=concurrency`, see `CLAUDE.md` > Commands) needs a throwaway database shared between processes (a SQLite file, PostgreSQL or MySQL, never `:memory:`) because it rebuilds it. Without `CONCURRENCY_TESTS=1` those tests are skipped. Run it only when asked and never against a real database.
 
@@ -66,7 +67,7 @@ For each failure report:
 1. Test name and the assertion that failed (copy the relevant output lines).
 2. Cause: test bug, application bug, environment problem, or flaky behaviour.
 3. Evidence: file and line in the test or the application.
-4. Proposed fix, and whether it touches application code (needs approval) or only the test.
+4. Proposed fix, and whether it touches application code (the main session asks the owner) or only the test.
 
 ## 5. Report
 

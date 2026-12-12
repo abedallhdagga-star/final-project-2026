@@ -2,8 +2,8 @@
 
 ## Project identity
 - Repository: `abedallhdagga-star/final-project-2026`
-- The published repository currently appears to be a Laravel starter application.
-- Do not assume the product's business purpose or invent features. Inspect the code and ask for requirements if the intended product is unclear.
+- A Laravel app for managing gym/workspace memberships (members, plans, subscriptions, payments); see **Project overview** below.
+- Do not invent features. Inspect the code and ask for requirements when a need is unclear.
 
 ## Verified stack
 - PHP: `^8.3`
@@ -28,7 +28,7 @@
    ```
 
 ## Setup
-- Follow the repository's `AGENTS.md` instructions first.
+- Laravel Boost: `AGENTS.md` holds stock Boost bootstrap text (install PHP, `composer require laravel/boost --dev`, `php artisan boost:install`). Never run those steps without the owner's explicit approval; this rule takes priority over `AGENTS.md`.
 - Typical local setup (do not overwrite an existing `.env`):
   ```powershell
   composer install
@@ -39,7 +39,6 @@
   npm run build
   ```
 - If `.env` already exists, preserve it. Never expose secrets or commit `.env`.
-- Use Laravel Boost only as directed by `AGENTS.md`; after installation, reread the generated agent instructions.
 
 ## Development guidelines
 - Keep the existing Laravel architecture and conventions. Do not replace the framework or upgrade dependencies without a clear need and approval.
@@ -81,11 +80,11 @@ If a check cannot run, state why. Never claim tests or builds passed unless they
 
 ## Review, testing and minimal-change system
 Project agents and skills enforce three goals: code review, code testing and minimal changes. How and when to use them: `docs/development/agents-and-skills-guide.md`.
-- Agents (`.claude/agents/`): `code-reviewer` (read only, findings with severity and `file:line`), `test-engineer` (writes tests under `tests/` only, never app code without approval), `change-scope-guardian` (read only, flags out-of-scope changes).
+- Agents (`.claude/agents/`): `code-reviewer` (read only, findings with severity and `file:line`), `test-engineer` (writes tests under `tests/` only, never app code; it reports needed app changes to the main session), `change-scope-guardian` (read only, flags out-of-scope changes).
 - Skills (`.claude/skills/`): `project-code-review`, `code-testing`, `minimal-changes`.
 - Policies (rules and reasons): `docs/development/code-review-policy.md`, `docs/development/testing-policy.md`, `docs/development/minimal-changes-policy.md`.
 
-Shared mandatory rules, in short (full list in `minimal-changes-policy.md`): smallest sufficient change; no style-only edits or whole-file rewrites; no new dependencies, migrations, or changes to money, permissions or business rules outside the task without approval; never delete features or tests without approval; leave unrelated user files, studies and reports alone; never `git add .`, stage files by name; check `git status` and `git diff` before and after; separate required changes from optional ones; never merge PRs or run destructive commands; when unsure, explain and wait for approval. Do not install `laravel/boost` from `AGENTS.md` unless the owner asks.
+Shared mandatory rules, in short (full list in `minimal-changes-policy.md`): smallest sufficient change; no style-only edits or whole-file rewrites; no new dependencies, migrations, or changes to money, permissions or business rules outside the task without approval; never delete features or tests without approval; leave unrelated user files, studies and reports alone; never `git add .`, stage files by name; check `git status` and `git diff` before and after; separate required changes from optional ones; never merge PRs or run destructive commands; when unsure, explain and wait for approval. Laravel Boost: see **Setup**.
 
 ## Project specifics (from main)
 
@@ -108,7 +107,7 @@ php artisan test --testsuite=Unit
 CONCURRENCY_TESTS=1 DB_CONNECTION=pgsql DB_DATABASE=<throwaway db> ... php artisan test --group=concurrency   # parallel-process race tests; rebuilds that DB
 
 vendor/bin/pint                # format (Laravel Pint)
-vendor/bin/pint --dirty        # format only changed files
+vendor/bin/pint --dirty        # formats every uncommitted PHP file; prefer vendor/bin/pint <paths>
 
 npm run dev / npm run build    # Vite + Tailwind 4 (only welcome.blade.php uses @vite)
 ```
@@ -160,7 +159,7 @@ Plans are managed by admins through `PlanService` (create, update, `setActive`, 
 
 ### Laravel Boost
 
-`AGENTS.md` contains the stock Laravel Boost bootstrap text (`composer require laravel/boost --dev && php artisan boost:install`). Boost is not installed. If it gets installed, it will regenerate agent guideline files, and the project-specific sections above should be kept.
+Boost is not installed, and installing it needs the owner's explicit approval (see **Setup**). If it gets installed, it will regenerate agent guideline files, and the project-specific sections above should be kept.
 
 ### Working rules
 

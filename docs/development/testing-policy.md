@@ -61,11 +61,12 @@
 php artisan test --filter=SomeTest                  # اختبار واحد أثناء الكتابة
 php artisan test tests/Feature/Area/SomeTest.php    # ملف واحد
 php artisan test                                    # الحزمة كاملة قبل الانتهاء
-composer test                                       # يمسح كاش الإعدادات أولاً
-vendor/bin/pint --dirty                             # تنسيق كل الملفات غير المحفوظة في Git
+vendor/bin/pint tests/Feature/Area/SomeTest.php    # تنسيق ملفات الاختبار المعدّلة فقط
 ```
 
-تنبيه: `pint --dirty` ينسّق كل ملف PHP غير محفوظ (uncommitted)، بما في ذلك تغييرات كانت موجودة قبل المهمة. إذا أظهر `git status` تغييرات ليست لك، فشغّل `vendor/bin/pint <paths>` على ملفاتك فقط.
+- `php artisan test` لا يكتب إلا ملفات كاش متجاهَلة في Git (`.phpunit.result.cache`، والـ views المترجمة، والسجلات). ويستخدم SQLite في الذاكرة من `phpunit.xml` فقط إذا لم تكن `DB_CONNECTION` و`DB_DATABASE` و`DB_URL` معرّفة مسبقاً في البيئة، لذلك تحقق منها قبل التشغيل حتى لا يعيد `RefreshDatabase` بناء قاعدة بيانات حقيقية.
+- `composer test` ينفّذ `config:clear` أولاً، فيحذف `bootstrap/cache/config.php`. تستخدمه الجلسة الرئيسية عند الحاجة، أما `test-engineer` فيستخدم `php artisan test`.
+- لا يستخدم `test-engineer` الأمر `vendor/bin/pint --dirty`، لأنه ينسّق كل ملف PHP غير محفوظ، بما فيها ملفات التطبيق.
 
 أثناء إصلاح فشل تُعاد الاختبارات الفاشلة فقط، وتُشغَّل الحزمة كاملة مرة واحدة في النهاية.
 
