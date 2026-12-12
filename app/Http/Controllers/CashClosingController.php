@@ -116,7 +116,7 @@ class CashClosingController extends Controller
     {
         $this->closings->approve($closing, $request->user());
 
-        return redirect()->route('cash-closings.show', $closing)->with('success', 'تم اعتماد الإغلاق. لا يمكن تعديله بعد الآن.');
+        return redirect()->route('cash-closings.show', $closing)->with('success', __('cash_closing.flash.approved'));
     }
 
     public function storeAdjustment(Request $request, CashClosing $closing): RedirectResponse
@@ -125,20 +125,20 @@ class CashClosingController extends Controller
             'amount' => ['required', 'numeric', 'decimal:0,2', 'not_in:0', 'min:-99999999.99', 'max:99999999.99'],
             'reason' => ['required', 'string', 'max:500'],
         ], [
-            'amount.required' => 'يجب إدخال مبلغ التصحيح.',
-            'amount.numeric' => 'يجب أن يكون مبلغ التصحيح رقماً.',
-            'amount.decimal' => 'يجب ألا يزيد مبلغ التصحيح عن منزلتين عشريتين.',
-            'amount.not_in' => 'يجب ألا يكون مبلغ التصحيح صفراً.',
-            'amount.min' => 'مبلغ التصحيح كبير جداً.',
-            'amount.max' => 'مبلغ التصحيح كبير جداً.',
-            'reason.required' => 'يجب كتابة سبب التصحيح.',
-            'reason.string' => 'سبب التصحيح غير صالح.',
-            'reason.max' => 'يجب ألا يتجاوز سبب التصحيح 500 حرف.',
+            'amount.required' => __('cash_closing.validation.adjustment_amount_required'),
+            'amount.numeric' => __('cash_closing.validation.adjustment_amount_numeric'),
+            'amount.decimal' => __('cash_closing.validation.adjustment_amount_decimal'),
+            'amount.not_in' => __('cash_closing.validation.adjustment_amount_not_zero'),
+            'amount.min' => __('cash_closing.validation.adjustment_amount_too_large'),
+            'amount.max' => __('cash_closing.validation.adjustment_amount_too_large'),
+            'reason.required' => __('cash_closing.validation.adjustment_reason_required'),
+            'reason.string' => __('cash_closing.validation.adjustment_reason_string'),
+            'reason.max' => __('cash_closing.validation.adjustment_reason_max'),
         ]);
 
         $this->closings->addAdjustment($closing, $request->user(), (string) $validated['amount'], $validated['reason']);
 
-        return redirect()->route('cash-closings.show', $closing)->with('success', 'تمت إضافة قيد التصحيح. بقي الإغلاق الأصلي كما هو.');
+        return redirect()->route('cash-closings.show', $closing)->with('success', __('cash_closing.flash.adjustment_added'));
     }
 
     private function close(Request $request, User $owner): RedirectResponse
@@ -149,17 +149,17 @@ class CashClosingController extends Controller
             'notes' => ['nullable', 'string', 'max:500'],
             'idempotency_key' => ['nullable', 'string', 'max:64'],
         ], [
-            'business_date.required' => 'يجب اختيار يوم العمل.',
-            'business_date.date_format' => 'تاريخ يوم العمل غير صالح.',
-            'counted_cash.required' => 'يجب إدخال المبلغ النقدي المعدود في الدرج.',
-            'counted_cash.numeric' => 'يجب أن يكون المبلغ المعدود رقماً.',
-            'counted_cash.decimal' => 'يجب ألا يزيد المبلغ المعدود عن منزلتين عشريتين.',
-            'counted_cash.min' => 'لا يمكن أن يكون المبلغ المعدود سالباً.',
-            'counted_cash.max' => 'المبلغ المعدود كبير جداً.',
-            'notes.string' => 'الملاحظة غير صالحة.',
-            'notes.max' => 'يجب ألا تتجاوز الملاحظة 500 حرف.',
-            'idempotency_key.string' => 'الطلب غير صالح.',
-            'idempotency_key.max' => 'الطلب غير صالح.',
+            'business_date.required' => __('cash_closing.validation.business_date_required'),
+            'business_date.date_format' => __('cash_closing.validation.business_date_format'),
+            'counted_cash.required' => __('cash_closing.validation.counted_required'),
+            'counted_cash.numeric' => __('cash_closing.validation.counted_numeric'),
+            'counted_cash.decimal' => __('cash_closing.validation.counted_decimal'),
+            'counted_cash.min' => __('cash_closing.validation.counted_min'),
+            'counted_cash.max' => __('cash_closing.validation.counted_max'),
+            'notes.string' => __('cash_closing.validation.notes_string'),
+            'notes.max' => __('cash_closing.validation.notes_max'),
+            'idempotency_key.string' => __('cash_closing.validation.invalid_request'),
+            'idempotency_key.max' => __('cash_closing.validation.invalid_request'),
         ]);
 
         $closing = $this->closings->close(
@@ -171,6 +171,6 @@ class CashClosingController extends Controller
             idempotencyKey: $validated['idempotency_key'] ?? null,
         );
 
-        return redirect()->route('cash-closings.show', $closing)->with('success', 'تم إغلاق الصندوق. لا يمكن تعديل هذا الإغلاق.');
+        return redirect()->route('cash-closings.show', $closing)->with('success', __('cash_closing.flash.closed'));
     }
 }

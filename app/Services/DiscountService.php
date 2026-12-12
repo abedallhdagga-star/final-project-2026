@@ -64,7 +64,7 @@ class DiscountService
             $attributes = $this->attributes($data);
 
             if ($this->isUsed($locked) && $this->valueChanged($locked, $attributes)) {
-                throw new BusinessRuleException('لا يمكن تغيير نوع الخصم أو قيمته أو باقته بعد استخدامه في فواتير. أنشئ خصماً جديداً بدلاً من ذلك.');
+                throw new BusinessRuleException(__('discounts.errors.used_value_locked'));
             }
 
             $this->ensurePlanFits($attributes);
@@ -90,7 +90,7 @@ class DiscountService
             $locked = $this->lockDiscount($discount->id);
 
             if ($locked->is_active === $active) {
-                throw new BusinessRuleException($active ? 'هذا الخصم مفعّل بالفعل.' : 'هذا الخصم معطّل بالفعل.');
+                throw new BusinessRuleException(__($active ? 'discounts.errors.already_active' : 'discounts.errors.already_inactive'));
             }
 
             $locked->is_active = $active;
@@ -112,7 +112,7 @@ class DiscountService
             $locked = $this->lockDiscount($discount->id);
 
             if ($this->isUsed($locked)) {
-                throw new BusinessRuleException('لا يمكن حذف خصم استُخدم في فواتير. يمكنك تعطيله بدلاً من حذفه.');
+                throw new BusinessRuleException(__('discounts.errors.used_delete'));
             }
 
             $locked->delete();
@@ -178,12 +178,12 @@ class DiscountService
 
         $plan = $this->lockPlan($attributes['plan_id'], forUpdate: false);
         if ($plan === null) {
-            throw new BusinessRuleException('الباقة المحددة غير موجودة.');
+            throw new BusinessRuleException(__('discounts.errors.plan_missing'));
         }
 
         if ($attributes['type'] === 'fixed'
             && Money::parseCents((string) $attributes['fixed_amount']) >= Money::parseCents((string) $plan->price)) {
-            throw new BusinessRuleException('قيمة الخصم الثابت يجب أن تكون أقل من سعر الباقة ('.$plan->price.').');
+            throw new BusinessRuleException(__('discounts.errors.fixed_not_below_price', ['price' => $plan->price]));
         }
     }
 
@@ -191,7 +191,7 @@ class DiscountService
     private function ensureNotEnded(?string $validUntil): void
     {
         if ($validUntil !== null && $validUntil < BusinessDay::todayString()) {
-            throw new BusinessRuleException('تاريخ انتهاء الخصم مضى. اختر اليوم أو تاريخاً لاحقاً، أو عطّل الخصم بدلاً من ذلك.');
+            throw new BusinessRuleException(__('discounts.errors.ended'));
         }
     }
 

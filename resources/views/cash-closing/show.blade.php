@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>إغلاق الصندوق {{ $closing->business_date->format('Y-m-d') }}</title>
+    <title>{{ __('cash_closing.show.title', ['date' => $closing->business_date->format('Y-m-d')]) }}</title>
     <meta name="color-scheme" content="light">
     @include('cash-closing.partials.styles')
 </head>
@@ -13,7 +13,7 @@
     use App\Services\CashClosingService;
     use App\Support\BusinessDay;
     use App\Support\Money;
-    $methodLabels = ['cash' => 'نقداً', 'card' => 'بطاقة', 'transfer' => 'تحويل بنكي', 'unspecified' => 'وسيلة غير محددة'];
+    $methodLabels = collect(['cash', 'card', 'transfer', 'unspecified'])->mapWithKeys(fn ($key) => [$key => __('cash_closing.methods.'.$key)])->all();
     $cents = fn ($amount) => CashClosingService::toCents((string) $amount);
     $m = fn ($amount) => Money::display($cents($amount));
     $local = fn ($moment) => BusinessDay::local($moment)->format('Y-m-d H:i');
@@ -21,27 +21,27 @@
     $adjusted = CashClosingService::adjustedDifferenceCents($closing, $adjustmentsCents);
 @endphp
 
-    @include('cash-closing.partials.topbar', ['title' => 'إغلاق الصندوق ليوم '.$closing->business_date->format('Y-m-d')])
+    @include('cash-closing.partials.topbar', ['title' => __('cash_closing.show.heading', ['date' => $closing->business_date->format('Y-m-d')])])
 
     <div class="note">
-        صاحب الصندوق: <bdi>{{ $closing->user->name }}</bdi> · أغلقه: <bdi>{{ $closing->closedBy->name }}</bdi> في {{ $local($closing->closed_at) }} (بتوقيت {{ BusinessDay::label() }})
-        · الحالة: {{ $closing->isApproved() ? 'معتمد' : 'بانتظار الاعتماد' }}
-        @if($closing->isApproved()) · اعتمده: <bdi>{{ $closing->approvedBy?->name }}</bdi> في {{ $local($closing->approved_at) }} @endif
-        @if($closing->notes)<br>ملاحظة: <bdi>{{ $closing->notes }}</bdi>@endif
+        {{ __('cash_closing.show.owner') }} <bdi>{{ $closing->user->name }}</bdi> · {{ __('cash_closing.show.closed_by') }} <bdi>{{ $closing->closedBy->name }}</bdi> {{ __('cash_closing.show.closed_at', ['date' => $local($closing->closed_at), 'zone' => BusinessDay::label()]) }}
+        · {{ __('cash_closing.show.status', ['status' => __($closing->isApproved() ? 'cash_closing.status.approved' : 'cash_closing.status.submitted')]) }}
+        @if($closing->isApproved()) · {{ __('cash_closing.show.approved_by') }} <bdi>{{ $closing->approvedBy?->name }}</bdi> {{ __('cash_closing.show.approved_at', ['date' => $local($closing->approved_at)]) }} @endif
+        @if($closing->notes)<br>{{ __('cash_closing.show.notes') }} <bdi>{{ $closing->notes }}</bdi>@endif
     </div>
 
     <div class="stats">
-        <div class="stat"><div class="label">النقد المتوقع في الدرج</div><div class="value">{{ $m($closing->expected_cash) }}</div><div class="hint">الدفعات النقدية ناقص الاستردادات النقدية</div></div>
-        <div class="stat"><div class="label">النقد المعدود</div><div class="value">{{ $m($closing->counted_cash) }}</div></div>
-        <div class="stat"><div class="label">الفرق (عجز أو زيادة)</div><div class="value {{ $cents($closing->cash_difference) < 0 ? 'text-danger' : '' }}">{{ $m($closing->cash_difference) }}</div></div>
+        <div class="stat"><div class="label">{{ __('cash_closing.show.expected') }}</div><div class="value">{{ $m($closing->expected_cash) }}</div><div class="hint">{{ __('cash_closing.show.expected_hint') }}</div></div>
+        <div class="stat"><div class="label">{{ __('cash_closing.show.counted') }}</div><div class="value">{{ $m($closing->counted_cash) }}</div></div>
+        <div class="stat"><div class="label">{{ __('cash_closing.show.difference') }}</div><div class="value {{ $cents($closing->cash_difference) < 0 ? 'text-danger' : '' }}">{{ $m($closing->cash_difference) }}</div></div>
         @if($closing->adjustments->isNotEmpty())
-            <div class="stat"><div class="label">الفرق بعد التصحيح</div><div class="value {{ $adjusted < 0 ? 'text-danger' : '' }}">{{ Money::display($adjusted) }}</div></div>
+            <div class="stat"><div class="label">{{ __('cash_closing.show.difference_adjusted') }}</div><div class="value {{ $adjusted < 0 ? 'text-danger' : '' }}">{{ Money::display($adjusted) }}</div></div>
         @endif
     </div>
 
-    <h3 class="section-title">المجاميع حسب الوسيلة</h3>
+    <h3 class="section-title">{{ __('cash_closing.show.by_method') }}</h3>
     <table>
-        <thead><tr><th>الوسيلة</th><th class="num">المستلم</th><th class="num">المسترد من الصندوق</th><th class="num">الصافي</th></tr></thead>
+        <thead><tr><th>{{ __('cash_closing.show.method') }}</th><th class="num">{{ __('cash_closing.show.received') }}</th><th class="num">{{ __('cash_closing.show.refunded') }}</th><th class="num">{{ __('cash_closing.show.net') }}</th></tr></thead>
         <tbody>
             @foreach($methodLabels as $key => $label)
                 @continue($key === 'unspecified' && $cents($closing->unspecified_paid) === 0 && $cents($closing->unspecified_refunded) === 0)
@@ -55,31 +55,31 @@
         </tbody>
     </table>
 
-    <h3 class="section-title">العمليات ({{ $closing->payments_count }} دفعة، {{ $closing->refunds_count }} استرداد@if($closing->late_count), منها {{ $closing->late_count }} متأخرة من أيام سابقة@endif)</h3>
+    <h3 class="section-title">{{ $closing->late_count ? __('cash_closing.show.operations_late', ['payments' => $closing->payments_count, 'refunds' => $closing->refunds_count, 'late' => $closing->late_count]) : __('cash_closing.show.operations', ['payments' => $closing->payments_count, 'refunds' => $closing->refunds_count]) }}</h3>
     <table>
-        <thead><tr><th>النوع</th><th>المشترك</th><th>الوسيلة</th><th class="num">المبلغ</th><th>الوقت ({{ BusinessDay::label() }})</th><th>ملاحظات</th></tr></thead>
+        <thead><tr><th>{{ __('cash_closing.show.type') }}</th><th>{{ __('cash_closing.show.member') }}</th><th>{{ __('cash_closing.show.method') }}</th><th class="num">{{ __('cash_closing.show.amount') }}</th><th>{{ __('cash_closing.show.time', ['zone' => BusinessDay::label()]) }}</th><th>{{ __('cash_closing.show.notes_column') }}</th></tr></thead>
         <tbody>
             @forelse($closing->items as $item)
                 <tr>
-                    <td>{{ $item->kind === 'payment' ? 'دفعة #'.$item->payment_id : 'استرداد #'.$item->refund_id }}</td>
+                    <td>{{ $item->kind === 'payment' ? __('cash_closing.show.payment', ['id' => $item->payment_id]) : __('cash_closing.show.refund', ['id' => $item->refund_id]) }}</td>
                     <td><bdi>{{ $item->kind === 'payment' ? $item->payment?->member?->name : $item->refund?->payment?->member?->name }}</bdi></td>
                     <td>{{ $methodLabels[CashClosingService::methodKey($item->method)] }}</td>
                     <td class="num">{{ $item->kind === 'refund' ? '-' : '' }}{{ $m($item->amount) }}</td>
                     <td>{{ $local($item->occurred_at) }}</td>
                     <td>
-                        @if($item->is_late)<span class="badge">متأخرة من يوم سابق</span>@endif
-                        @if($item->kind === 'refund')<div class="audit-note">نفّذه: <bdi>{{ $item->refund?->refundedBy?->name }}</bdi></div>@endif
+                        @if($item->is_late)<span class="badge">{{ __('cash_closing.show.late') }}</span>@endif
+                        @if($item->kind === 'refund')<div class="audit-note">{{ __('cash_closing.show.refunded_by') }} <bdi>{{ $item->refund?->refundedBy?->name }}</bdi></div>@endif
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="6">لا توجد عمليات في هذا الإغلاق.</td></tr>
+                <tr><td colspan="6">{{ __('cash_closing.show.no_items') }}</td></tr>
             @endforelse
         </tbody>
     </table>
 
-    <h3 class="section-title">قيود التصحيح</h3>
+    <h3 class="section-title">{{ __('cash_closing.show.adjustments') }}</h3>
     <table>
-        <thead><tr><th class="num">المبلغ</th><th>السبب</th><th>أضافه</th><th>الوقت ({{ BusinessDay::label() }})</th></tr></thead>
+        <thead><tr><th class="num">{{ __('cash_closing.show.amount') }}</th><th>{{ __('cash_closing.show.reason') }}</th><th>{{ __('cash_closing.show.added_by') }}</th><th>{{ __('cash_closing.show.time', ['zone' => BusinessDay::label()]) }}</th></tr></thead>
         <tbody>
             @forelse($closing->adjustments as $adjustment)
                 <tr>
@@ -89,7 +89,7 @@
                     <td>{{ $local($adjustment->created_at) }}</td>
                 </tr>
             @empty
-                <tr><td colspan="4">لا توجد قيود تصحيح.</td></tr>
+                <tr><td colspan="4">{{ __('cash_closing.show.no_adjustments') }}</td></tr>
             @endforelse
         </tbody>
     </table>
@@ -98,27 +98,27 @@
         <div class="grid">
             @unless($closing->isApproved())
                 <div class="card">
-                    <h3>اعتماد الإغلاق</h3>
+                    <h3>{{ __('cash_closing.show.approve_title') }}</h3>
                     @if($selfApprovalBlocked)
-                        <p class="audit-note">هذا إغلاق صندوقك، ويوجد مدير فعّال آخر، فيجب أن يعتمده مدير آخر.</p>
+                        <p class="audit-note">{{ __('cash_closing.show.self_approval_blocked') }}</p>
                     @else
                         <form method="POST" action="{{ route('cash-closings.approve', $closing) }}"
-                              onsubmit="return confirm('هل تريد اعتماد هذا الإغلاق؟ لا يمكن التراجع عن الاعتماد.');">
+                              onsubmit="return confirm(@js(__('cash_closing.show.approve_confirm')));">
                             @csrf
-                            <button class="btn-success" type="submit">اعتماد الإغلاق</button>
+                            <button class="btn-success" type="submit">{{ __('cash_closing.show.approve') }}</button>
                         </form>
                     @endif
                 </div>
             @endunless
             <div class="card">
-                <h3>إضافة قيد تصحيح</h3>
-                <p class="audit-note">يُضاف المبلغ (موجباً أو سالباً) إلى فرق الإغلاق، ولا يتغير الإغلاق نفسه.</p>
+                <h3>{{ __('cash_closing.show.adjustment_title') }}</h3>
+                <p class="audit-note">{{ __('cash_closing.show.adjustment_help') }}</p>
                 <form method="POST" action="{{ route('cash-closings.adjustments.store', $closing) }}" class="plan-form"
-                      onsubmit="return confirm('هل تريد إضافة قيد التصحيح؟ لا يمكن تعديله أو حذفه بعد إضافته.');">
+                      onsubmit="return confirm(@js(__('cash_closing.show.adjustment_confirm')));">
                     @csrf
-                    <label>المبلغ<input type="number" name="amount" step="0.01" required></label>
-                    <label>السبب<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
-                    <button class="btn-warn" type="submit">إضافة القيد</button>
+                    <label>{{ __('cash_closing.show.adjustment_amount') }}<input type="number" name="amount" step="0.01" required></label>
+                    <label>{{ __('cash_closing.show.adjustment_reason') }}<textarea name="reason" dir="auto" required maxlength="500" rows="2"></textarea></label>
+                    <button class="btn-warn" type="submit">{{ __('cash_closing.show.adjustment_submit') }}</button>
                 </form>
             </div>
         </div>

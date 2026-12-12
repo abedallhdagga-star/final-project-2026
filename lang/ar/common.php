@@ -23,6 +23,9 @@ return [
         'cashier' => 'كاشير',
     ],
 
+    // A missing actor, method or time on an old record.
+    'not_recorded' => 'غير مسجّل',
+
     // Row action buttons shared by the dashboard tables.
     'actions' => [
         'actions' => 'الإجراءات',

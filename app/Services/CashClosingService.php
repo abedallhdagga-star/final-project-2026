@@ -116,28 +116,28 @@ class CashClosingService
     public function close(User $owner, User $by, string $businessDate, string $countedCash, ?string $notes = null, ?string $idempotencyKey = null): CashClosing
     {
         if ($by->id !== $owner->id && ! ($by->isActive() && $by->isAdmin())) {
-            throw new BusinessRuleException('لا تملك صلاحية إغلاق صندوق موظف آخر.');
+            throw new BusinessRuleException(__('cash_closing.errors.not_allowed_for_other'));
         }
 
         $start = self::startDate();
         if ($start === null) {
-            throw new BusinessRuleException('لم يُحدَّد تاريخ بدء نظام إغلاق الصندوق بعد (CASH_CLOSING_START_DATE). تواصل مع المدير.');
+            throw new BusinessRuleException(__('cash_closing.errors.not_configured'));
         }
 
         $date = CarbonImmutable::createFromFormat('!Y-m-d', $businessDate, 'UTC');
         if ($date === false || $date->format('Y-m-d') !== $businessDate) {
-            throw new BusinessRuleException('تاريخ يوم العمل غير صالح.');
+            throw new BusinessRuleException(__('cash_closing.errors.invalid_date'));
         }
         if ($businessDate < $start) {
-            throw new BusinessRuleException("لا يمكن إغلاق يوم قبل تاريخ بدء نظام إغلاق الصندوق ({$start}).");
+            throw new BusinessRuleException(__('cash_closing.errors.before_start', ['date' => $start]));
         }
         if ($businessDate > BusinessDay::todayString()) {
-            throw new BusinessRuleException('لا يمكن إغلاق يوم لم يأتِ بعد.');
+            throw new BusinessRuleException(__('cash_closing.errors.future_day'));
         }
 
         $countedCents = self::toCents($countedCash);
         if ($countedCents < 0) {
-            throw new BusinessRuleException('لا يمكن أن يكون المبلغ المعدود سالباً.');
+            throw new BusinessRuleException(__('cash_closing.errors.negative_count'));
         }
 
         try {
@@ -158,15 +158,15 @@ class CashClosingService
                 $this->ensureCloser($this->lockUsers([$owner->id, $by->id])->get($by->id), $owner);
 
                 if ($idempotencyKey !== null && CashClosing::where('idempotency_key', $idempotencyKey)->exists()) {
-                    throw new BusinessRuleException('تمت معالجة هذا الطلب مسبقاً.');
+                    throw new BusinessRuleException(__('cash_closing.errors.already_processed'));
                 }
                 if (CashClosing::where('user_id', $owner->id)->whereDate('business_date', $businessDate)->exists()) {
-                    throw new BusinessRuleException('تم إغلاق صندوق هذا اليوم بالفعل، ولا يمكن إغلاقه مرة أخرى.');
+                    throw new BusinessRuleException(__('cash_closing.errors.already_closed'));
                 }
 
                 $lastClosed = $this->lastClosedDate($owner->id);
                 if ($lastClosed !== null && $businessDate < $lastClosed) {
-                    throw new BusinessRuleException("لا يمكن إغلاق يوم أقدم من آخر يوم أُغلق لهذا الصندوق ({$lastClosed}).");
+                    throw new BusinessRuleException(__('cash_closing.errors.older_than_last', ['date' => $lastClosed]));
                 }
 
                 $from = BusinessDay::dayStart($start);
@@ -191,7 +191,7 @@ class CashClosingService
                     ->filter(fn (string $day) => $day < $businessDate && ! in_array($day, $closedDates, true))
                     ->sort()->values();
                 if ($openEarlier->isNotEmpty()) {
-                    throw new BusinessRuleException("يجب إغلاق يوم {$openEarlier->first()} أولاً، ففيه عمليات لم تُغلق بعد.");
+                    throw new BusinessRuleException(__('cash_closing.errors.close_earlier_first', ['date' => $openEarlier->first()]));
                 }
 
                 $totals = array_fill_keys([...self::METHODS, 'unspecified'], ['paid' => 0, 'refunded' => 0]);
@@ -248,19 +248,23 @@ class CashClosingService
             });
         } catch (UniqueConstraintViolationException $e) {
             if ($idempotencyKey !== null && CashClosing::where('idempotency_key', $idempotencyKey)->exists()) {
-                throw new BusinessRuleException('تمت معالجة هذا الطلب مسبقاً.');
+                throw new BusinessRuleException(__('cash_closing.errors.already_processed'));
             }
             if (CashClosing::where('user_id', $owner->id)->whereDate('business_date', $businessDate)->exists()) {
-                throw new BusinessRuleException('تم إغلاق صندوق هذا اليوم بالفعل، ولا يمكن إغلاقه مرة أخرى.');
+                throw new BusinessRuleException(__('cash_closing.errors.already_closed'));
             }
 
             // Another closing of this drawer counted one of these operations
             // at the same moment; nothing of this closing was saved.
-            throw new BusinessRuleException('تغيّرت عمليات الصندوق أثناء الإغلاق، ولم يُحفظ شيء. أعد المحاولة.');
+            throw new BusinessRuleException(__('cash_closing.errors.changed_during_close'));
         }
     }
 
-    public const SELF_APPROVAL_REFUSED = 'لا يمكنك اعتماد إغلاق صندوقك بنفسك ما دام هناك مدير فعّال آخر. يجب أن يعتمده مدير آخر.';
+    /** The refusal when an admin approves their own closing while another active admin exists. */
+    public static function selfApprovalRefused(): string
+    {
+        return __('cash_closing.errors.self_approval');
+    }
 
     /**
      * Approve a submitted closing (admins). Only once; nothing else changes.
@@ -277,20 +281,20 @@ class CashClosingService
     public function approve(CashClosing $closing, User $by): CashClosing
     {
         if (! ($by->isActive() && $by->isAdmin())) {
-            throw new BusinessRuleException('اعتماد الإغلاق للمدير فقط.');
+            throw new BusinessRuleException(__('cash_closing.errors.approve_admin_only'));
         }
 
         return DB::transaction(function () use ($closing, $by) {
             $locked = $this->lockClosing($closing->id);
             $admins = $this->lockApproverAndActiveAdmins($by->id);
-            $this->ensureActiveAdmin($admins->get($by->id), 'لم تعد تملك صلاحية اعتماد الإغلاق.');
+            $this->ensureActiveAdmin($admins->get($by->id), __('cash_closing.errors.approve_no_permission'));
 
             if ($locked->isApproved()) {
-                throw new BusinessRuleException('هذا الإغلاق معتمد بالفعل.');
+                throw new BusinessRuleException(__('cash_closing.errors.already_approved'));
             }
 
             if ((int) $locked->user_id === $by->id && self::hasOtherActiveAdmin($admins, $by->id)) {
-                throw new BusinessRuleException(self::SELF_APPROVAL_REFUSED);
+                throw new BusinessRuleException(self::selfApprovalRefused());
             }
 
             $locked->status = CashClosing::STATUS_APPROVED;
@@ -310,20 +314,20 @@ class CashClosingService
     public function addAdjustment(CashClosing $closing, User $by, string $amount, string $reason): CashClosingAdjustment
     {
         if (! ($by->isActive() && $by->isAdmin())) {
-            throw new BusinessRuleException('إضافة قيد تصحيح للمدير فقط.');
+            throw new BusinessRuleException(__('cash_closing.errors.adjustment_admin_only'));
         }
 
         $cents = self::toCents($amount);
         if ($cents === 0) {
-            throw new BusinessRuleException('يجب ألا يكون مبلغ التصحيح صفراً.');
+            throw new BusinessRuleException(__('cash_closing.errors.adjustment_zero'));
         }
         if (trim($reason) === '') {
-            throw new BusinessRuleException('يجب كتابة سبب التصحيح.');
+            throw new BusinessRuleException(__('cash_closing.errors.adjustment_reason'));
         }
 
         return DB::transaction(function () use ($closing, $by, $cents, $reason) {
             $locked = $this->lockClosing($closing->id);
-            $this->ensureActiveAdmin($this->lockUsers([$by->id])->get($by->id), 'لم تعد تملك صلاحية إضافة قيد تصحيح.');
+            $this->ensureActiveAdmin($this->lockUsers([$by->id])->get($by->id), __('cash_closing.errors.adjustment_no_permission'));
 
             $adjustment = new CashClosingAdjustment;
             $adjustment->cash_closing_id = $locked->id;
@@ -525,17 +529,17 @@ class CashClosingService
     private function ensureCloser(?User $closer, User $owner): void
     {
         if ($closer === null || ! $closer->isActive()) {
-            throw new BusinessRuleException('لم تعد تملك صلاحية إغلاق الصندوق، فحسابك معطّل.');
+            throw new BusinessRuleException(__('cash_closing.errors.closer_inactive'));
         }
         if ($closer->id === $owner->id) {
             if (! in_array($closer->role, User::ROLES, true)) {
-                throw new BusinessRuleException('لم تعد تملك صلاحية إغلاق الصندوق.');
+                throw new BusinessRuleException(__('cash_closing.errors.closer_no_permission'));
             }
 
             return;
         }
         if (! $closer->isAdmin()) {
-            throw new BusinessRuleException('لم تعد تملك صلاحية إغلاق صندوق موظف آخر.');
+            throw new BusinessRuleException(__('cash_closing.errors.closer_not_for_other'));
         }
     }
 

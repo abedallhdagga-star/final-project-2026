@@ -52,7 +52,7 @@ class StaffService
                 return $user;
             });
         } catch (UniqueConstraintViolationException) {
-            throw new BusinessRuleException('هذا البريد الإلكتروني مستخدم لحساب آخر.');
+            throw new BusinessRuleException(__('staff.errors.email_taken'));
         }
     }
 
@@ -66,10 +66,10 @@ class StaffService
             if ($locked->role !== $role && $role !== User::ROLE_ADMIN) {
                 // A demotion from admin.
                 if ($locked->id === $actor->id) {
-                    throw new BusinessRuleException('لا يمكنك تخفيض دورك بنفسك.');
+                    throw new BusinessRuleException(__('staff.errors.self_demote'));
                 }
                 if ($locked->isActive() && $activeAdmins->count() <= 1) {
-                    throw new BusinessRuleException('لا يمكن تخفيض دور آخر مدير فعّال إلى كاشير.');
+                    throw new BusinessRuleException(__('staff.errors.last_admin_demote'));
                 }
             }
 
@@ -87,15 +87,15 @@ class StaffService
             [$actor, $locked, $activeAdmins] = $this->lockAdmins($by, $target);
 
             if ($locked->isActive() === $active) {
-                throw new BusinessRuleException($active ? 'هذا الحساب فعّال بالفعل.' : 'هذا الحساب معطّل بالفعل.');
+                throw new BusinessRuleException(__($active ? 'staff.errors.already_active' : 'staff.errors.already_inactive'));
             }
 
             if (! $active) {
                 if ($locked->id === $actor->id) {
-                    throw new BusinessRuleException('لا يمكنك تعطيل حسابك بنفسك.');
+                    throw new BusinessRuleException(__('staff.errors.self_deactivate'));
                 }
                 if ($locked->isAdmin() && $activeAdmins->count() <= 1) {
-                    throw new BusinessRuleException('لا يمكن تعطيل آخر مدير فعّال.');
+                    throw new BusinessRuleException(__('staff.errors.last_admin_deactivate'));
                 }
 
                 $locked->is_active = false;
@@ -182,12 +182,12 @@ class StaffService
 
         $actor = $rows->get($by->id);
         if (! $actor || ! $actor->isAdmin() || ! $actor->isActive()) {
-            throw new BusinessRuleException('لم تعد تملك صلاحية إدارة الموظفين.');
+            throw new BusinessRuleException(__('staff.errors.no_permission'));
         }
 
         $locked = $target ? $rows->get($target->id) : null;
         if ($target && ! $locked) {
-            throw new BusinessRuleException('لم يعد هذا الحساب موجوداً.');
+            throw new BusinessRuleException(__('staff.errors.missing'));
         }
 
         $activeAdmins = $rows->filter(fn (User $user) => $user->isAdmin() && $user->isActive())->values();
@@ -224,7 +224,7 @@ class StaffService
     private function ensureRole(string $role): void
     {
         if (! in_array($role, User::ROLES, true)) {
-            throw new BusinessRuleException('الدور غير صالح.');
+            throw new BusinessRuleException(__('staff.errors.invalid_role'));
         }
     }
 }

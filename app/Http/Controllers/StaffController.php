@@ -48,7 +48,7 @@ class StaffController extends Controller
         );
 
         return redirect()->route('staff.index')
-            ->with('success', 'تم إنشاء الحساب. سيُطلب من الموظف تغيير كلمة المرور عند أول تسجيل دخول.');
+            ->with('success', __('staff.flash.created'));
     }
 
     public function update(Request $request, User $user): RedirectResponse
@@ -60,21 +60,21 @@ class StaffController extends Controller
 
         $this->staffService->updateStaff($request->user(), $user, $validated['name'], $validated['role']);
 
-        return redirect()->route('staff.index')->with('success', 'تم حفظ بيانات الموظف.');
+        return redirect()->route('staff.index')->with('success', __('staff.flash.updated'));
     }
 
     public function updateStatus(Request $request, User $user): RedirectResponse
     {
         $validated = $request->validate([
             'active' => ['required', 'boolean'],
-        ], ['active.required' => 'الطلب غير صالح.', 'active.boolean' => 'الطلب غير صالح.']);
+        ], ['active.required' => __('staff.validation.invalid_request'), 'active.boolean' => __('staff.validation.invalid_request')]);
 
         $active = (bool) $validated['active'];
         $this->staffService->setActive($request->user(), $user, $active);
 
         return redirect()->route('staff.index')->with('success', $active
-            ? 'تمت إعادة تفعيل الحساب.'
-            : 'تم تعطيل الحساب وإنهاء جلساته.');
+            ? __('staff.flash.reactivated')
+            : __('staff.flash.deactivated'));
     }
 
     public function resetPassword(Request $request, User $user): RedirectResponse
@@ -84,7 +84,7 @@ class StaffController extends Controller
         $this->staffService->resetPassword($request->user(), $user, $validated['password']);
 
         return redirect()->route('staff.index')
-            ->with('success', 'تم تعيين كلمة مرور جديدة وإنهاء جلسات الحساب. سيُطلب من الموظف تغييرها عند الدخول التالي.');
+            ->with('success', __('staff.flash.password_reset'));
     }
 
     /** @return array<string, list<string>> */
@@ -97,14 +97,14 @@ class StaffController extends Controller
     public static function messages(): array
     {
         return [
-            'name.required' => 'يجب إدخال اسم الموظف.',
-            'name.max' => 'الاسم طويل جداً.',
-            'email.required' => 'يجب إدخال البريد الإلكتروني.',
-            'email.email' => 'البريد الإلكتروني غير صالح.',
-            'email.max' => 'البريد الإلكتروني طويل جداً.',
-            'email.unique' => 'هذا البريد الإلكتروني مستخدم لحساب آخر.',
-            'role.required' => 'يجب اختيار الدور.',
-            'role.in' => 'الدور غير صالح.',
+            'name.required' => __('staff.validation.name_required'),
+            'name.max' => __('staff.validation.name_max'),
+            'email.required' => __('staff.validation.email_required'),
+            'email.email' => __('staff.validation.email_email'),
+            'email.max' => __('staff.validation.email_max'),
+            'email.unique' => __('staff.validation.email_unique'),
+            'role.required' => __('staff.validation.role_required'),
+            'role.in' => __('staff.validation.role_in'),
             // Shared with the change-password page (phase E-4 translates these four).
             'password.required' => __('auth.password.required'),
             'password.min' => __('auth.password.min', ['min' => StaffService::MIN_PASSWORD_LENGTH]),

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>الموظفون</title>
+    <title>{{ __('staff.title') }}</title>
     <meta name="color-scheme" content="light">
     <style>
         @include('partials.styles')
@@ -18,7 +18,7 @@
 <body>
 
     <div class="topbar">
-        <h2>الموظفون</h2>
+        <h2>{{ __('staff.title') }}</h2>
         <div class="user-box">
             <span><bdi>{{ auth()->user()->name }}</bdi></span>
             <span class="badge">{{ __('common.roles.'.auth()->user()->role) }}</span>
@@ -44,29 +44,29 @@
     @endif
 
     <div class="note">
-        لا يُحذف أي حساب نهائياً؛ يُعطَّل بدلاً من ذلك، ويبقى اسمه ظاهراً على العمليات التي نفّذها.
-        تعطيل الحساب أو تعيين كلمة مرور جديدة له يُنهي كل جلساته فوراً. الموظف الذي يُعيَّن له حساب أو كلمة مرور يجب أن يغيّرها عند الدخول التالي.
+        {{ __('staff.note.never_deleted') }}
+        {{ __('staff.note.sessions') }}
     </div>
 
     <div class="grid">
         <div class="card">
-            <h3>إضافة موظف</h3>
+            <h3>{{ __('staff.form.add_title') }}</h3>
             <form method="POST" action="{{ route('staff.store') }}" class="form-row">
                 @csrf
-                <label for="new-name">الاسم</label>
+                <label for="new-name">{{ __('staff.form.name') }}</label>
                 <input id="new-name" type="text" name="name" dir="auto" value="{{ old('name') }}" required maxlength="255">
-                <label for="new-email">البريد الإلكتروني</label>
+                <label for="new-email">{{ __('staff.form.email') }}</label>
                 <input id="new-email" type="email" name="email" value="{{ old('email') }}" required maxlength="255" dir="ltr">
-                <label for="new-role">الدور</label>
+                <label for="new-role">{{ __('staff.form.role') }}</label>
                 <select id="new-role" name="role" required>
-                    <option value="cashier" @selected(old('role') === 'cashier')>كاشير</option>
-                    <option value="admin" @selected(old('role') === 'admin')>مدير</option>
+                    <option value="cashier" @selected(old('role') === 'cashier')>{{ __('common.roles.cashier') }}</option>
+                    <option value="admin" @selected(old('role') === 'admin')>{{ __('common.roles.admin') }}</option>
                 </select>
-                <label for="new-password">كلمة مرور مؤقتة (10 أحرف على الأقل)</label>
+                <label for="new-password">{{ __('staff.form.temporary_password', ['min' => \App\Services\StaffService::MIN_PASSWORD_LENGTH]) }}</label>
                 <input id="new-password" type="password" name="password" required minlength="10" autocomplete="new-password">
-                <label for="new-password-confirmation">تأكيد كلمة المرور</label>
+                <label for="new-password-confirmation">{{ __('staff.form.confirm_password') }}</label>
                 <input id="new-password-confirmation" type="password" name="password_confirmation" required minlength="10" autocomplete="new-password">
-                <button type="submit">إنشاء الحساب</button>
+                <button type="submit">{{ __('staff.form.create') }}</button>
             </form>
         </div>
     </div>
@@ -74,59 +74,59 @@
     <table>
         <thead>
             <tr>
-                <th>الاسم</th>
-                <th>البريد الإلكتروني</th>
-                <th>الدور</th>
-                <th>الحالة</th>
-                <th>إجراءات</th>
+                <th>{{ __('staff.table.name') }}</th>
+                <th>{{ __('staff.table.email') }}</th>
+                <th>{{ __('staff.table.role') }}</th>
+                <th>{{ __('staff.table.status') }}</th>
+                <th>{{ __('staff.table.actions') }}</th>
             </tr>
         </thead>
         <tbody>
             @foreach($staff as $account)
                 @php $isMe = $account->id === auth()->id(); @endphp
                 <tr @class(['row-muted' => ! $account->is_active])>
-                    <td><bdi>{{ $account->name }}</bdi> @if($isMe)<span class="badge">أنت</span>@endif</td>
+                    <td><bdi>{{ $account->name }}</bdi> @if($isMe)<span class="badge">{{ __('staff.table.you') }}</span>@endif</td>
                     <td><bdi dir="ltr">{{ $account->email }}</bdi></td>
                     <td>{{ $account->roleLabel() }}</td>
                     <td>
                         @if($account->is_active)
-                            <span class="status-on">فعّال</span>
+                            <span class="status-on">{{ __('staff.table.active') }}</span>
                             @if($account->must_change_password)
-                                <div class="audit-note">يجب تغيير كلمة المرور عند الدخول التالي</div>
+                                <div class="audit-note">{{ __('staff.table.must_change') }}</div>
                             @endif
                         @else
-                            <span class="status-off">معطّل</span>
+                            <span class="status-off">{{ __('staff.table.inactive') }}</span>
                             <div class="audit-note">
-                                منذ {{ $account->deactivated_at ? \App\Support\BusinessDay::local($account->deactivated_at)->format('Y-m-d H:i') : '' }}
-                                @if($account->deactivatedBy) بواسطة <bdi>{{ $account->deactivatedBy->name }}</bdi> @endif
+                                {{ __('staff.table.since', ['date' => $account->deactivated_at ? \App\Support\BusinessDay::local($account->deactivated_at)->format('Y-m-d H:i') : '']) }}
+                                @if($account->deactivatedBy) {{ __('staff.table.by') }} <bdi>{{ $account->deactivatedBy->name }}</bdi> @endif
                             </div>
                         @endif
                     </td>
                     <td>
                         <details class="row-edit">
-                            <summary>تعديل</summary>
+                            <summary>{{ __('common.actions.edit') }}</summary>
                             <form method="POST" action="{{ route('staff.update', $account) }}" class="form-row">
                                 @csrf
                                 @method('PUT')
-                                <label>الاسم</label>
+                                <label>{{ __('staff.form.name') }}</label>
                                 <input type="text" name="name" dir="auto" value="{{ $account->name }}" required maxlength="255">
-                                <label>الدور</label>
+                                <label>{{ __('staff.form.role') }}</label>
                                 <select name="role" required>
-                                    <option value="cashier" @selected($account->role === 'cashier')>كاشير</option>
-                                    <option value="admin" @selected($account->role === 'admin')>مدير</option>
+                                    <option value="cashier" @selected($account->role === 'cashier')>{{ __('common.roles.cashier') }}</option>
+                                    <option value="admin" @selected($account->role === 'admin')>{{ __('common.roles.admin') }}</option>
                                 </select>
-                                <button type="submit">حفظ</button>
+                                <button type="submit">{{ __('staff.form.save') }}</button>
                             </form>
                         </details>
                         <details class="row-edit">
-                            <summary>كلمة مرور جديدة</summary>
+                            <summary>{{ __('staff.form.new_password_title') }}</summary>
                             <form method="POST" action="{{ route('staff.password', $account) }}" class="form-row">
                                 @csrf
-                                <label>كلمة المرور الجديدة</label>
+                                <label>{{ __('staff.form.new_password') }}</label>
                                 <input type="password" name="password" required minlength="10" autocomplete="new-password">
-                                <label>تأكيد كلمة المرور</label>
+                                <label>{{ __('staff.form.confirm_password') }}</label>
                                 <input type="password" name="password_confirmation" required minlength="10" autocomplete="new-password">
-                                <button class="btn-warn" type="submit" onclick="return confirm('سيتم إنهاء كل جلسات هذا الحساب. متابعة؟')">تعيين</button>
+                                <button class="btn-warn" type="submit" onclick="return confirm(@js(__('staff.form.set_password_confirm')))">{{ __('staff.form.set_password') }}</button>
                             </form>
                         </details>
                         @unless($isMe)
@@ -134,9 +134,9 @@
                                 @csrf
                                 <input type="hidden" name="active" value="{{ $account->is_active ? 0 : 1 }}">
                                 @if($account->is_active)
-                                    <button class="btn-danger" type="submit" onclick="return confirm('تعطيل هذا الحساب وإنهاء جلساته؟')">تعطيل</button>
+                                    <button class="btn-danger" type="submit" onclick="return confirm(@js(__('staff.form.deactivate_confirm')))">{{ __('common.actions.deactivate') }}</button>
                                 @else
-                                    <button class="btn-success" type="submit">إعادة تفعيل</button>
+                                    <button class="btn-success" type="submit">{{ __('staff.form.reactivate') }}</button>
                                 @endif
                             </form>
                         @endunless
